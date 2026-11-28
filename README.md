@@ -13,7 +13,7 @@
 1. 인력 충원 요청 → 경영진 승인 → 인력 추천 → 배정 → 자동 충원완료
 2. 평가회차별 종합점수 산정 (URQ010) 및 인덱스·Materialized View 성능 비교
 
-Phase 2의 충원 업무 API와 React 화면을 구현했다. 실제 쓰기 시연에는 전용 스키마와 역할별 시연 토큰 설정이 필요하다. [시연 DB 준비](docs/DEMO_DATABASE_SETUP.md) · [충원 API와 예시](docs/PHASE2_API_SPEC.md)
+충원 업무와 평가회차별 종합점수 조회를 구현했다. 두 기능은 시연 전용 스키마와 역할별 토큰을 사용한다. 인덱스·Materialized View 측정은 Phase 4에서 진행한다. [시연 DB 준비](docs/DEMO_DATABASE_SETUP.md) · [충원 API](docs/PHASE2_API_SPEC.md) · [평가 API와 산식](docs/PHASE3_EVALUATION_SPEC.md)
 
 ## 빠른 시작 (Windows PowerShell)
 
@@ -74,6 +74,7 @@ npm run dev
 - 웹 화면: http://localhost:5173
 - API 서버가 실행 중이면 웹에서 연결 상태가 '연결됨'으로 표시됩니다.
 - 인력 충원 업무는 시연 계정과 연결 설정을 완료한 뒤 PM 및 경영관리직원 토큰으로 실행합니다. [시연 설정](docs/DEMO_DATABASE_SETUP.md)
+- **회차별 종합점수**에서 경영관리직원 토큰으로 로그인한 뒤 연도와 회차를 선택합니다. 유형별 가중치, 직원 점수 및 계산 근거를 조회할 수 있습니다. 미확정 회차는 참고용으로 표시합니다. [평가 검증 방법](docs/PHASE3_EVALUATION_SPEC.md#검증-및-재실행)
 
 ### 4. 백엔드 테스트
 ```powershell

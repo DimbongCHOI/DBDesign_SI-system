@@ -124,6 +124,74 @@ button:disabled {
   cursor: default;
 }
 
+.evaluation-status {
+  display: inline-block;
+  border: 1px solid #9bbcae;
+  background: #edf7f1;
+  color: #20543c;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.evaluation-status.is-draft {
+  border-color: #d2b873;
+  background: #fcf5e2;
+  color: #654b15;
+}
+
+.evaluation-weights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--border);
+}
+
+.evaluation-weights > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #fff;
+}
+
+.evaluation-weights dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.evaluation-table {
+  min-width: 880px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.evaluation-score-scroll {
+  max-height: 440px;
+  overflow: auto;
+}
+
+.evaluation-score-scroll th {
+  position: sticky;
+  top: 0;
+}
+
+.evaluation-average {
+  display: block;
+  max-width: 95px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.evaluation-breakdown {
+  min-width: 740px;
+}
+
+.evaluation-number {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 a {
   color: var(--navy);
   text-underline-offset: 2px;
@@ -455,7 +523,6 @@ input[type="date"] {
   width: 185px;
 }
 
-.year-input,
 select {
   width: 92px;
 }

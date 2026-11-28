@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import EvaluationPage from "./evaluations/EvaluationPage";
 import StaffingPage from "./staffing/StaffingPage";
 
 const SYSTEM_NAME = "SI 인력·프로젝트 관리 시스템";
@@ -153,7 +154,7 @@ function HomePage({ server, database }: { server: ConnectionState; database: Con
                   <td>{index + 1}</td>
                   <td><a href={item.path}>{item.title}</a></td>
                   <td>{item.description}</td>
-                  <td>{item === pages.staffing ? "시연용" : "구현 예정"}</td>
+                  <td>{item === pages.staffing || item === pages.evaluations ? "시연용" : "구현 예정"}</td>
                 </tr>
               ))}
             </tbody>
@@ -179,18 +180,8 @@ function HomePage({ server, database }: { server: ConnectionState; database: Con
 const assignmentColumns = [
   "프로젝트번호", "프로젝트명", "직원번호", "직원명", "직무", "투입률", "투입시작일", "투입종료일",
 ];
-const evaluationColumns = [
-  "직원번호", "직원명", "PM평가", "고객평가", "동료평가", "자기평가", "종합점수",
-];
-
-function DemoPage({ kind }: { kind: "assignments" | "evaluations" }) {
+function HistoricalAssignmentPage() {
   const [submitted, setSubmitted] = useState(false);
-  const isAssignments = kind === "assignments";
-  const columns = isAssignments ? assignmentColumns : evaluationColumns;
-  const currentYear = new Intl.DateTimeFormat("ko-KR", {
-    year: "numeric",
-    timeZone: "Asia/Seoul",
-  }).formatToParts(new Date()).find((part) => part.type === "year")?.value;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -202,32 +193,8 @@ function DemoPage({ kind }: { kind: "assignments" | "evaluations" }) {
       <section className="panel search-panel" aria-labelledby="search-heading">
         <h2 id="search-heading">검색 조건</h2>
         <form className="search-form" onSubmit={handleSubmit} onChange={() => setSubmitted(false)}>
-          {isAssignments ? (
-            <>
-              <label>
-                기준일
-                <input type="date" name="referenceDate" required />
-              </label>
-              <label>
-                프로젝트명
-                <input className="project-input" type="search" name="projectName" />
-              </label>
-            </>
-          ) : (
-            <>
-              <label>
-                평가연도
-                <input className="year-input" type="number" name="year" min={1000} max={9999} defaultValue={currentYear} required />
-              </label>
-              <label>
-                평가회차
-                <select name="half" defaultValue="first">
-                  <option value="first">상반기</option>
-                  <option value="second">하반기</option>
-                </select>
-              </label>
-            </>
-          )}
+          <label>기준일 <input type="date" name="referenceDate" required /></label>
+          <label>프로젝트명 <input className="project-input" type="search" name="projectName" /></label>
           <button type="submit">조회</button>
         </form>
       </section>
@@ -238,7 +205,7 @@ function DemoPage({ kind }: { kind: "assignments" | "evaluations" }) {
           <table className="result-table">
             <thead>
               <tr>
-                {columns.map((column) => <th key={column} scope="col">{column}</th>)}
+                {assignmentColumns.map((column) => <th key={column} scope="col">{column}</th>)}
               </tr>
             </thead>
           </table>
@@ -291,8 +258,8 @@ function App() {
 
           {page === pages.home && <HomePage server={server} database={database} />}
           {page === pages.staffing && <StaffingPage />}
-          {page === pages.assignments && <DemoPage key={page.path} kind="assignments" />}
-          {page === pages.evaluations && <DemoPage key={page.path} kind="evaluations" />}
+          {page === pages.assignments && <HistoricalAssignmentPage />}
+          {page === pages.evaluations && <EvaluationPage />}
           {page === pages.performance && (
             <section className="panel" aria-labelledby="performance-heading">
               <h2 id="performance-heading">구현 예정</h2>
