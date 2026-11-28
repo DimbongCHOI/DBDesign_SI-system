@@ -1,9 +1,13 @@
-"""FastAPI app scaffold. No business queries are implemented yet."""
+"""FastAPI application and service health endpoints."""
+
+import logging
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from .database import check_database
+from .database import OracleCheckError, check_database
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="DBDesign SI System", version="0.1.0")
 
@@ -25,12 +29,15 @@ def health() -> dict[str, str]:
 def database_health() -> dict[str, str]:
     try:
         if not check_database():
-            raise RuntimeError("Oracle did not return an expected value")
+            raise OracleCheckError("Oracle 연결 확인 쿼리의 응답값 불일치")
+    except OracleCheckError as exc:
+        logger.warning("Oracle 상태 확인 실패 (%s)", exc)
     except Exception as exc:
-        # Avoid sending connection details or credentials to the client.
-        raise HTTPException(
-            status_code=503,
-            detail="Oracle database is unavailable or not configured.",
-        ) from exc
+        logger.error("Oracle 상태 확인 중 예기치 않은 오류 (%s)", type(exc).__name__)
+    else:
+        return {"status": "ok", "database": "oracle"}
 
-    return {"status": "ok", "database": "oracle"}
+    raise HTTPException(
+        status_code=503,
+        detail="Oracle database is unavailable or not configured.",
+    ) from None

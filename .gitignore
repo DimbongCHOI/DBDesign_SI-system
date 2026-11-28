@@ -5,6 +5,7 @@
 **/.env
 **/.env.*
 !**/.env.example
+/backend/.bin
 *.pem
 *.key
 *.p12

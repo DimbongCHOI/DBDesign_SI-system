@@ -9,10 +9,11 @@
 - Oracle 드라이버: python-oracledb (기본 Thin 모드)
 
 ## 공식 데모 시나리오 (2개)
-1. 특정 기준일의 프로젝트 투입 현황 조회 (URQ005)
-2. 평가회차별 종합점수 산정 (URQ010)
 
-추가 과제: 인덱스 및 Materialized View 적용 전후 성능 비교. 현재 커밋은 **개발환경 스캐폴드**이며 데모 기능과 성능 실험은 아직 구현되지 않았습니다.
+1. 인력 충원 요청 → 경영진 승인 → 인력 추천 → 배정 → 자동 충원완료
+2. 평가회차별 종합점수 산정 (URQ010) 및 인덱스·Materialized View 성능 비교
+
+현재 Phase 1은 Oracle 연결 확인과 개발자용 읽기 전용 진단을 제공한다. 공식 데모 기능과 성능 실험은 다음 단계에서 구현한다.
 
 ## 빠른 시작 (Windows PowerShell)
 
@@ -25,18 +26,43 @@ cd DBDesign_SI-system
 ```
 
 ### 2. FastAPI 실행
+
+저장소 루트에서 `backend`로 이동한 뒤 기본 설정 파일을 준비한다. 기존 `.env`는 그대로 사용한다.
+
 ```powershell
 cd backend
-Copy-Item .env.example .env
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item -LiteralPath .env.example -Destination .env
+}
+notepad .env
+```
+
+`ORACLE_USER`, `ORACLE_PASSWORD`, `ORACLE_DSN`에 담당자가 확인한 값을 입력한다. Easy Connect DSN은 `host:port/service_name` 형식이다. Oracle이 설치된 Windows에서 `lsnrctl services`로 리스너에 등록된 서비스명을 확인할 수 있다. 이미 승인된 접속 계정을 사용하고 로컬 `.env`와 비밀번호를 Git에 추가하지 않는다. [python-oracledb 연결 문서](https://python-oracledb.readthedocs.io/en/stable/user_guide/connection_handling.html)
+
+설정을 저장한 뒤 같은 경로에서 실행한다.
+
+```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
-- 백엔드 상태: http://127.0.0.1:8000/api/health
-- Oracle 접속 상태: http://127.0.0.1:8000/api/health/database
-- API 문서: http://127.0.0.1:8000/docs
-- Oracle 연결을 확인하려면 `backend/.env`의 `ORACLE_USER`, `ORACLE_PASSWORD`, `ORACLE_DSN`을 실제 로컬 접속 값으로 바꾸세요. **.env는 Git에 올리지 마세요.**
-- Oracle 미연결이어도 FastAPI 자체는 실행됩니다. DB 상태 API는 503을 반환합니다.
+
+- `GET /api/health`는 FastAPI 실행 상태를 확인한다.
+- `GET /api/health/database`는 `SELECT 1 FROM DUAL` 결과를 확인한다. HTTP 503이면 서버 로그에서 미설정 항목이나 Oracle 오류 분류와 코드를 확인한다.
+- API 문서는 로컬 서버의 `/docs`에서 볼 수 있다.
+
+### Oracle 스키마 읽기 전용 진단
+
+같은 `backend` 경로에서 실행한다.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.oracle_diagnostics
+$LASTEXITCODE
+```
+
+기본 대상은 접속 세션의 현재 스키마다. 업무 스키마와 접속 계정이 다르면 확인할 소유자를 `--schema DBPROJECT` 형태로 지정한다. 진단은 현재 접속 사용자와 스키마, 업무 테이블 27개, 주요 데이터 7종의 건수, `DBP_BR` 명세·본문, 트리거 22개의 유효·활성 상태, 시연에 필요한 테이블 15개의 SELECT 가능 여부를 출력한다. 종료 코드는 정상 `0`, 접속·진단 실행 실패 `1`, 누락·유효성·권한 확인 항목 `2`다.
+
+별도 계정의 카탈로그에서 보이지 않는 객체는 미확인으로 표시한다. 예를 들어 `ORA-00942`는 테이블 누락과 권한 부족 양쪽에서 발생할 수 있으므로 테이블이 카탈로그에 보이는지도 함께 확인한다. [Oracle 객체 카탈로그](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/ALL_OBJECTS.html) · [트리거 카탈로그](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/ALL_TRIGGERS.html) · [ORA-00942](https://docs.oracle.com/en/error-help/db/ora-00942/)
 
 ### 3. React 실행 (새 VS Code 터미널)
 ```powershell
@@ -68,7 +94,6 @@ AGENTS.md     Codex 작업 규칙
 - 실제 구축 시점 **27개 테이블·38개 FK의 DDL/PLSQL이 최우선**입니다. 설계 단계 PDF의 과거 25개 테이블 ERD는 구현 기준이 아닙니다.
 - 원본 구축 DB를 삭제하거나 초기화하지 않습니다. 개발·시연용 별도 스키마를 권장합니다.
 - 개인정보 포함 자료, 비밀번호, 환경변수는 저장소에 커밋하지 않습니다.
-- 공식 데모는 2개이며, 충원 승인·인력 배정은 선택적 확장 기능입니다.
 - 팀 작업은 기능 브랜치와 Pull Request를 사용합니다.
 
 세부 단계는 `docs/IMPLEMENTATION_PLAN.md`, Codex 지침은 `AGENTS.md`에서 확인하세요.

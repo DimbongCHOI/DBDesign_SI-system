@@ -12,10 +12,11 @@ Implement a web-based SI company personnel, project assignment, and evaluation d
 The verified construction stage is described as **27 tables and 38 foreign keys**. The older design-stage documents mention 25 tables: **do not generate schemas or column names from that older ERD**. If final SQL files are not in this repository, mark the schema-dependent work as BLOCKED; do not hallucinate columns, queries, or stored procedure signatures.
 
 ## Required scope
-- Official demo #1 (URQ005): assignments/projects active on a selected historical date, with roles and assignment rate.
-- Official demo #2 (URQ010): weighted score by evaluation round, including missing-type reweighting rules.
-- Performance comparison related to those demos: function-based/composite indexes, FK indexes and optionally a materialized view, with actual execution plan, buffers, reads, execution timing, and identical results checks.
-- Staffing request workflow is an OPTIONAL enhancement, not a third official demo.
+- Official demo #1: staffing request → management approval → developer recommendation → assignment → automatic staffing completion.
+- Official demo #2 (URQ010): weighted score by evaluation round, including missing-type reweighting and self-evaluation handling once the scoring policy is confirmed.
+- Compare demo #2 with and without candidate indexes and a materialized view in an isolated performance schema. Record actual execution plans, buffers, physical reads, elapsed time, and identical results checks.
+- Historical assignment lookup (URQ005) is tracked as an existing requirement outside the two official demos.
+- Follow the phase order in `docs/IMPLEMENTATION_PLAN.md`.
 
 ## Workflow
 - First inspect source files and explain the plan, impacted files and validation steps.
@@ -41,5 +42,5 @@ The verified construction stage is described as **27 tables and 38 foreign keys*
 - Backend: `backend/app` (FastAPI), Python 3.11+.
 - Frontend: `frontend/src` (React/TypeScript), Node 22.12+.
 - Python Oracle driver: `python-oracledb`, default Thin mode; require working local DSN.
-- Start with read-only official demo queries, then performance tests. Treat workflow writes as an optional later phase.
+- Phase 1 covers Oracle connectivity and read-only developer diagnostics. Implement the staffing workflow, evaluation query, and performance experiments in their later phases.
 - In documentation, separate IMPLEMENTED, PLANNED and VERIFIED functionality clearly.
