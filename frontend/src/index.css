@@ -192,6 +192,50 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.performance-table {
+  min-width: 710px;
+  font-variant-numeric: tabular-nums;
+}
+
+.performance-chart {
+  margin: 0;
+  padding: 12px;
+  list-style: none;
+}
+
+.performance-bar {
+  display: grid;
+  grid-template-columns: minmax(90px, 125px) minmax(20px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-block: 5px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.performance-track {
+  background: #e7ebef;
+  height: 15px;
+}
+
+.performance-track > span {
+  display: block;
+  background: #596b7f;
+  height: 100%;
+}
+
+.performance-bar.index .performance-track > span {
+  background: var(--navy);
+}
+
+.performance-bar.mv .performance-track > span {
+  background: #365f58;
+}
+
+.performance-select {
+  width: min(235px, 100%);
+}
+
 a {
   color: var(--navy);
   text-underline-offset: 2px;

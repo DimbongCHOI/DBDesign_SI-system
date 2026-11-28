@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import EvaluationPage from "./evaluations/EvaluationPage";
+import PerformancePage from "./performance/PerformancePage";
 import StaffingPage from "./staffing/StaffingPage";
 
 const SYSTEM_NAME = "SI 인력·프로젝트 관리 시스템";
@@ -154,7 +155,8 @@ function HomePage({ server, database }: { server: ConnectionState; database: Con
                   <td>{index + 1}</td>
                   <td><a href={item.path}>{item.title}</a></td>
                   <td>{item.description}</td>
-                  <td>{item === pages.staffing || item === pages.evaluations ? "시연용" : "구현 예정"}</td>
+                  <td>{item === pages.performance ? "결과 조회" :
+                    item === pages.staffing || item === pages.evaluations ? "시연용" : "구현 예정"}</td>
                 </tr>
               ))}
             </tbody>
@@ -260,12 +262,7 @@ function App() {
           {page === pages.staffing && <StaffingPage />}
           {page === pages.assignments && <HistoricalAssignmentPage />}
           {page === pages.evaluations && <EvaluationPage />}
-          {page === pages.performance && (
-            <section className="panel" aria-labelledby="performance-heading">
-              <h2 id="performance-heading">구현 예정</h2>
-              <p className="panel-message">{pages.performance.description}</p>
-            </section>
-          )}
+          {page === pages.performance && <PerformancePage />}
         </main>
       </div>
     </>

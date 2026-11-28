@@ -40,3 +40,4 @@ Thumbs.db
 database/raw/
 docs/private/
 *.zip
+/performance/results/
