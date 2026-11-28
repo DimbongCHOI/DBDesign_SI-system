@@ -55,18 +55,21 @@ def describe_oracle_error(exc: oracledb.Error) -> OracleCheckError:
     return OracleCheckError(_ERROR_REASONS.get(code, "Oracle 작업 실패"), code)
 
 
-def get_connection() -> oracledb.Connection:
+def get_connection(*, demo: bool = False) -> oracledb.Connection:
     """Return a fresh connection. Callers must close it."""
-    settings = {key: os.getenv(key, "") for key in _REQUIRED_SETTINGS}
+    prefix = "DEMO_" if demo else ""
+    settings = {prefix + key: os.getenv(prefix + key, "") for key in _REQUIRED_SETTINGS}
     missing = [key for key, value in settings.items() if not value.strip()]
     if missing:
         raise OracleCheckError(f"Oracle 환경변수 미설정 ({', '.join(missing)})")
+    if demo and settings["DEMO_ORACLE_USER"] != "DBPROJECT_DEMO":
+        raise OracleCheckError("시연 Oracle 접속 계정 확인 필요")
 
     try:
         return oracledb.connect(
-            user=settings["ORACLE_USER"],
-            password=settings["ORACLE_PASSWORD"],
-            dsn=settings["ORACLE_DSN"],
+            user=settings[prefix + "ORACLE_USER"],
+            password=settings[prefix + "ORACLE_PASSWORD"],
+            dsn=settings[prefix + "ORACLE_DSN"],
             tcp_connect_timeout=5,
         )
     except oracledb.Error as exc:

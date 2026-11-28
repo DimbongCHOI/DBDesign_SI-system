@@ -6,9 +6,11 @@
 
 | 상태 | 범위 |
 | --- | --- |
-| **IMPLEMENTED** | 구축 SQL의 테이블·제약조건·패키지·트리거, React/Vite 초기 화면, FastAPI 상태 및 Oracle 연결 확인 코드 |
+| **IMPLEMENTED** | 구축 SQL의 테이블·제약조건·패키지·트리거, FastAPI 상태 및 Oracle 연결 확인, 충원 과정을 위한 시연 인증·API·React 화면 |
 | **VERIFIED · 정적 확인** | 최종 SQL 8개, 테이블 27개·FK 38개, 실제 컬럼·제약조건과 패키지·트리거 인터페이스를 문서와 대조 |
-| **PLANNED** | 시연 스키마 실접속, 업무 권한 확인, 시나리오 1·2의 API와 UI, Oracle 통합 검증, 인덱스·Materialized View 측정 |
+| **VERIFIED · Phase 2** | 백엔드 테스트 44개, Vite 빌드, Chrome 모의 전체 흐름을 확인했다. 원본 Oracle 읽기 검증에서 테이블 27개, 트리거 22개, 진행 프로젝트 10개, 충원 요청 136건 및 상세·추천 쿼리를 확인했다. |
+| **PLANNED** | 시나리오 2의 API와 UI, 인덱스·Materialized View 측정 |
+| **BLOCKED · 시연 쓰기 검증** | `DBPROJECT_DEMO` 접속·채번 시퀀스·토큰을 준비한 뒤 시나리오 1의 실제 Oracle 쓰기와 트리거 전이를 검증한다. |
 
 ## Phase 0 — 최종 스키마와 보안 검토
 
@@ -24,6 +26,8 @@
 - 완료 조건은 브라우저와 FastAPI 기동, Oracle 실접속, 업무 객체와 최소 권한 확인, 시연 데이터 초기화 수단 확보다.
 
 ## Phase 2 — 공식 데모 1 · 인력 충원 요청에서 충원완료까지
+
+**IMPLEMENTED** · 충원 전 과정의 API와 화면을 추가했다. 시연 API는 `DBPROJECT_DEMO`에만 접속하며 POST는 별도 쓰기 허용 설정을 요구한다. 사용자 생성·채번 SQL 적용과 실제 쓰기 검증은 시연 환경 준비 후 진행한다. [설치·초기화](DEMO_DATABASE_SETUP.md) · [API 명세](PHASE2_API_SPEC.md)
 
 1. **요청** — 진행 프로젝트와 PM 투입을 조회하고 인증된 PM이 `투입요청`을 생성한다. DB 기준 시각에 유효한 PM 투입, 요청 직무, 기간, 필요 인원·비율과 요청번호 발급을 확인한다.
 2. **경영진 승인** — 재직 경영관리직원이 `DBP_BR.approve_request`로 인원 또는 비율을 조정하거나 요청값을 승인한다. 요청·승인 값을 화면에 함께 표시하고 DB가 저장한 `충원중`, 승인자, 승인일시를 읽는다.

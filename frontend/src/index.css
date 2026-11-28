@@ -18,6 +18,112 @@ body {
   margin: 0;
 }
 
+.staffing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+}
+
+.staffing-toolbar > strong {
+  margin-right: auto;
+}
+
+.staffing-filters,
+.selected-row {
+  background: #f2f4f6;
+}
+
+.staffing-feedback {
+  border: 1px solid var(--border);
+  background: #edf1f5;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+
+.staffing-error {
+  color: #862626;
+  background: #fff5f5;
+}
+
+.staffing-form {
+  display: grid;
+  gap: 8px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+}
+
+.staffing-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.staffing-form :is(input:not([type="radio"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+
+.staffing-form textarea {
+  border: 1px solid #a7b2bc;
+  font: inherit;
+  padding: 6px;
+}
+
+.staffing-wide {
+  grid-column: 1 / -1;
+}
+
+.staffing-inline {
+  border-top: 1px solid var(--border);
+}
+
+.staffing-table {
+  min-width: 610px;
+}
+
+.staffing-list-scroll {
+  max-height: 340px;
+  overflow: auto;
+}
+
+.staffing-list-scroll th {
+  position: sticky;
+  top: 0;
+}
+
+.staffing-table input[type="radio"] {
+  height: auto;
+}
+
+.secondary-button,
+.table-button {
+  color: var(--navy);
+  background: #fff;
+}
+
+.table-button {
+  height: auto;
+  padding: 2px 5px;
+  border: 0;
+  text-decoration: underline;
+}
+
+.secondary-button:hover,
+.table-button:hover {
+  background: #e7edf3;
+}
+
+button:disabled {
+  opacity: .56;
+  cursor: default;
+}
+
 a {
   color: var(--navy);
   text-underline-offset: 2px;

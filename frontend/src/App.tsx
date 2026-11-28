@@ -1,10 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
+import StaffingPage from "./staffing/StaffingPage";
 
 const SYSTEM_NAME = "SI 인력·프로젝트 관리 시스템";
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
 const pages = {
   home: { path: "#/", title: "시스템 홈", group: "홈" },
+  staffing: {
+    path: "#/projects/staffing",
+    title: "인력 충원 업무",
+    group: "프로젝트 관리",
+    description: "충원 요청, 승인, 개발자 추천 및 배정",
+  },
   assignments: {
     path: "#/projects/assignments",
     title: "특정 시점 투입 현황",
@@ -25,7 +32,8 @@ const pages = {
   },
 } as const;
 
-const workPages = [pages.assignments, pages.evaluations, pages.performance];
+const workPages = [pages.staffing, pages.evaluations, pages.performance, pages.assignments];
+const menuGroups = [...new Set(workPages.map((item) => item.group))];
 type Page = (typeof pages)[keyof typeof pages];
 type ConnectionState = "checking" | "connected" | "unavailable" | "unknown";
 
@@ -93,15 +101,15 @@ function Sidebar({ page }: { page: Page }) {
             홈
           </a>
         </li>
-        {workPages.map((item) => (
-          <li key={item.path}>
-            <div className="menu-group">{item.group}</div>
+        {menuGroups.map((group) => (
+          <li key={group}>
+            <div className="menu-group">{group}</div>
             <ul className="submenu">
-              <li>
+              {workPages.filter((item) => item.group === group).map((item) => <li key={item.path}>
                 <a href={item.path} aria-current={page === item ? "page" : undefined}>
                   {item.title}
                 </a>
-              </li>
+              </li>)}
             </ul>
           </li>
         ))}
@@ -145,7 +153,7 @@ function HomePage({ server, database }: { server: ConnectionState; database: Con
                   <td>{index + 1}</td>
                   <td><a href={item.path}>{item.title}</a></td>
                   <td>{item.description}</td>
-                  <td>구현 예정</td>
+                  <td>{item === pages.staffing ? "시연용" : "구현 예정"}</td>
                 </tr>
               ))}
             </tbody>
@@ -282,6 +290,7 @@ function App() {
           </div>
 
           {page === pages.home && <HomePage server={server} database={database} />}
+          {page === pages.staffing && <StaffingPage />}
           {page === pages.assignments && <DemoPage key={page.path} kind="assignments" />}
           {page === pages.evaluations && <DemoPage key={page.path} kind="evaluations" />}
           {page === pages.performance && (
