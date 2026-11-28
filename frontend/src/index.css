@@ -511,12 +511,8 @@ tbody tr:last-child td {
   white-space: nowrap;
 }
 
-.empty-result {
-  margin: 0;
-  padding: 20px 12px;
-  color: #536171;
-  font-size: 13px;
-  text-align: center;
+.result-table td:nth-last-child(-n+2) {
+  white-space: nowrap;
 }
 
 .search-panel {

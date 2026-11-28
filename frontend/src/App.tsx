@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import AssignmentsPage from "./assignments/AssignmentsPage";
 import EvaluationPage from "./evaluations/EvaluationPage";
 import PerformancePage from "./performance/PerformancePage";
 import StaffingPage from "./staffing/StaffingPage";
@@ -155,8 +156,7 @@ function HomePage({ server, database }: { server: ConnectionState; database: Con
                   <td>{index + 1}</td>
                   <td><a href={item.path}>{item.title}</a></td>
                   <td>{item.description}</td>
-                  <td>{item === pages.performance ? "결과 조회" :
-                    item === pages.staffing || item === pages.evaluations ? "시연용" : "구현 예정"}</td>
+                  <td>{item === pages.performance || item === pages.assignments ? "결과 조회" : "시연용"}</td>
                 </tr>
               ))}
             </tbody>
@@ -174,47 +174,6 @@ function HomePage({ server, database }: { server: ConnectionState; database: Con
           <dt>Oracle DB 연결 상태</dt>
           <dd className={`state-${database}`}>{statusLabels[database]}</dd>
         </dl>
-      </section>
-    </>
-  );
-}
-
-const assignmentColumns = [
-  "프로젝트번호", "프로젝트명", "직원번호", "직원명", "직무", "투입률", "투입시작일", "투입종료일",
-];
-function HistoricalAssignmentPage() {
-  const [submitted, setSubmitted] = useState(false);
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSubmitted(true);
-  }
-
-  return (
-    <>
-      <section className="panel search-panel" aria-labelledby="search-heading">
-        <h2 id="search-heading">검색 조건</h2>
-        <form className="search-form" onSubmit={handleSubmit} onChange={() => setSubmitted(false)}>
-          <label>기준일 <input type="date" name="referenceDate" required /></label>
-          <label>프로젝트명 <input className="project-input" type="search" name="projectName" /></label>
-          <button type="submit">조회</button>
-        </form>
-      </section>
-
-      <section className="panel" aria-labelledby="result-heading">
-        <h2 id="result-heading">조회 결과</h2>
-        <div className="table-scroll" role="region" aria-labelledby="result-heading" tabIndex={0}>
-          <table className="result-table">
-            <thead>
-              <tr>
-                {assignmentColumns.map((column) => <th key={column} scope="col">{column}</th>)}
-              </tr>
-            </thead>
-          </table>
-        </div>
-        <p className="empty-result" role="status">
-          {submitted ? "API 구현 예정으로 조회할 수 없습니다." : "API 구현 예정"}
-        </p>
       </section>
     </>
   );
@@ -260,7 +219,7 @@ function App() {
 
           {page === pages.home && <HomePage server={server} database={database} />}
           {page === pages.staffing && <StaffingPage />}
-          {page === pages.assignments && <HistoricalAssignmentPage />}
+          {page === pages.assignments && <AssignmentsPage />}
           {page === pages.evaluations && <EvaluationPage />}
           {page === pages.performance && <PerformancePage />}
         </main>
