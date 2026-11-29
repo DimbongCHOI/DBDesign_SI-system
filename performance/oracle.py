@@ -7,6 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from statistics import median
 from time import perf_counter
+from typing import NamedTuple
 
 import oracledb
 from dotenv import load_dotenv
@@ -129,57 +130,146 @@ def number_as_decimal(cursor, metadata):
     return None
 
 
-def runtime_stats(cursor, statement: str, *, include_plan: bool) -> dict:
-    result = dict(buffers=None, reads=None, actual_rows=None, sql_id=None, child=None,
-                  plan_hash=None, plan=None, operations=[])
-    try:
-        cursor.execute("""
-            SELECT prev_sql_id, prev_child_number FROM V$SESSION
-            WHERE sid=TO_NUMBER(SYS_CONTEXT('USERENV','SID'))
-        """)
-        key = cursor.fetchone()
-        if not key or key[0] is None or key[1] is None:
-            return result
-        sql_id, child = key
-        binds = {"sql_id": sql_id, "child": child}
-        matched = fetch(cursor, """
-            SELECT sql_fulltext, plan_hash_value FROM V$SQL
-            WHERE sql_id=:sql_id AND child_number=:child AND parsing_schema_name='DBPROJECT_PERF'
-        """, **binds)
-        if len(matched) != 1:
-            return result
-        sql_text, plan_hash = matched[0]
+class CursorKey(NamedTuple):
+    sql_id: str
+    child: int
+    address: str
+
+
+class CursorSample(NamedTuple):
+    plan_hash: int
+    executions: int
+    full_fetches: int
+    load: tuple[str, int]
+
+
+def cursor_snapshot(cursor, statement: str) -> tuple[dict[CursorKey, CursorSample], bool]:
+    matches = {}
+    different_text = False
+    for sql_id, child, address, load_time, loads, sql_text, plan_hash, executions, full_fetches in fetch(cursor, """
+        SELECT sql_id,child_number,RAWTOHEX(child_address),last_load_time,loads,
+               sql_fulltext,plan_hash_value,executions,end_of_fetch_count
+        FROM SYS.V_$SQL
+        WHERE sql_text LIKE :prefix AND parsing_schema_name=:owner
+    """, prefix=statement.partition("\n")[0] + "%", owner=PERF_OWNER):
         if isinstance(sql_text, oracledb.LOB):
             sql_text = sql_text.read()
         if sql_text.strip() != statement.strip():
-            return result
-        result.update(sql_id=sql_id, child=child, plan_hash=plan_hash)
-        root = fetch(cursor, """
-            SELECT last_cr_buffer_gets,last_cu_buffer_gets,last_disk_reads,last_output_rows
-            FROM V$SQL_PLAN_STATISTICS_ALL
-            WHERE sql_id=:sql_id AND child_number=:child AND id=0 AND last_starts>0
-        """, **binds)
+            different_text = True
+            continue
+        matches[CursorKey(sql_id, child, address)] = CursorSample(plan_hash, executions, full_fetches, (load_time, loads))
+    return matches, different_text
+
+
+def cursor_just_fetched(before: dict[CursorKey, CursorSample], after: dict[CursorKey, CursorSample]):
+    completed = []
+    for key, current in after.items():
+        prior = before.get(key)
+        current_counts = (current.executions, current.full_fetches)
+        if prior is None or (current.load != prior.load and current_counts == (1, 1)):
+            delta = current_counts
+        else:
+            delta = (current.executions - prior.executions, current.full_fetches - prior.full_fetches)
+        if delta == (1, 1):
+            completed.append(key)
+        elif delta != (0, 0):
+            return []
+    return completed
+
+
+def formatted_plan_matches(plan: str, sql_id: str, child: int, plan_hash: int) -> bool:
+    identity = re.search(r"(?i)\bSQL[ _]ID\s*:?\s+([a-z0-9]{13}),\s*child number\s*:?\s+(\d+)\b", plan)
+    hash_match = re.search(r"(?im)^\s*Plan hash value:\s*(\d+)\b", plan)
+    return bool(identity and hash_match and plan_hash and identity.groups() == (sql_id, str(child))
+                and int(hash_match[1]) == plan_hash)
+
+
+def runtime_stats(cursor, statement: str, before: dict | None, *, include_plan: bool) -> tuple[dict, dict | None]:
+    result = dict(buffers=None, reads=None, actual_rows=None, sql_id=None, child=None,
+                  plan_hash=None, plan=None, operations=[], cursor_source=None,
+                  previous_sql_id=None, previous_child=None)
+    after = None
+    step = "V$SESSION"
+    try:
+        cursor.execute("""
+            SELECT prev_sql_id, prev_child_number FROM SYS.V_$SESSION
+            WHERE sid=TO_NUMBER(SYS_CONTEXT('USERENV','SID'))
+        """)
+        previous = cursor.fetchone() or (None, None)
+        result.update(previous_sql_id=previous[0], previous_child=previous[1])
+
+        step = "V$SQL"
+        after, different_text = cursor_snapshot(cursor, statement)
+        if not after:
+            result["stats_issue"] = "sql_text_mismatch" if different_text else "cursor_not_in_v_sql"
+            result["stats_step"] = step
+            return result, after
+        if before is None:
+            result["stats_issue"] = "cursor_snapshot_missing"
+            result["stats_step"] = step
+            return result, after
+        completed = cursor_just_fetched(before, after)
+        if len(completed) != 1:
+            result["stats_issue"] = "cursor_execution_ambiguous" if completed else "cursor_execution_unconfirmed"
+            result["stats_step"] = step
+            return result, after
+
+        key = completed[0]
+        plan_hash = after[key].plan_hash
+        result.update(sql_id=key.sql_id, child=key.child, plan_hash=plan_hash,
+                      cursor_source="session_previous" if key[:2] == previous else "tagged_full_fetch")
+        binds = {"sql_id": key.sql_id, "child": key.child, "address": key.address, "plan_hash": plan_hash}
+        step = "V$SQL_PLAN_STATISTICS_ALL"
+        stats = fetch(cursor, """
+            SELECT id,last_starts,last_cr_buffer_gets,last_cu_buffer_gets,last_disk_reads,last_output_rows
+            FROM SYS.V_$SQL_PLAN_STATISTICS_ALL
+            WHERE sql_id=:sql_id AND child_number=:child AND child_address=HEXTORAW(:address)
+              AND plan_hash_value=:plan_hash AND (id=0 OR :include_operations=1)
+        """, include_operations=int(include_plan), **binds)
+        root = [row[2:] for row in stats if row[0] == 0 and (row[1] or 0) > 0]
         if len(root) == 1:
             consistent, current, reads, rows = root[0]
-            result.update(buffers=None if consistent is None and current is None else (consistent or 0)+(current or 0),
+            result.update(buffers=consistent + current if consistent is not None and current is not None else None,
                           reads=reads, actual_rows=rows)
         if include_plan:
-            result["operations"] = [
-                {"operation": operation, "options": options, "owner": owner, "object": name,
-                 "access_predicates": access, "filter_predicates": predicate}
-                for operation, options, owner, name, access, predicate in fetch(cursor, """
-                    SELECT operation,options,object_owner,object_name,access_predicates,filter_predicates FROM V$SQL_PLAN
-                    WHERE sql_id=:sql_id AND child_number=:child ORDER BY id
-                """, **binds)
-            ]
-            lines = fetch(cursor, """
-                SELECT plan_table_output FROM TABLE(DBMS_XPLAN.DISPLAY_CURSOR(
-                    :sql_id,:child,'ALLSTATS LAST +ALIAS -PROJECTION'))
+            step = "V$SQL_PLAN"
+            planned = fetch(cursor, """
+                SELECT id,operation,options,object_owner,object_name,access_predicates,filter_predicates
+                FROM SYS.V_$SQL_PLAN
+                WHERE sql_id=:sql_id AND child_number=:child AND child_address=HEXTORAW(:address)
+                  AND plan_hash_value=:plan_hash ORDER BY id
             """, **binds)
-            result["plan"] = "\n".join(line or "" for line, in lines) if lines else None
+            if not planned:
+                result["stats_issue"] = "cursor_plan_missing"
+                result["stats_step"] = step
+                return result, after
+            starts = {row[0]: row[1] for row in stats}
+            result["operations"] = [
+                {"id": id_, "operation": operation, "options": options, "owner": owner, "object": name,
+                 "access_predicates": access, "filter_predicates": predicate, "starts": starts.get(id_)}
+                for id_, operation, options, owner, name, access, predicate in planned
+            ]
+            step = "DBMS_XPLAN.DISPLAY_CURSOR"
+            lines = fetch(cursor, """
+                SELECT plan_table_output FROM TABLE(SYS.DBMS_XPLAN.DISPLAY_CURSOR(
+                    :sql_id,:child,'ALLSTATS LAST +ALIAS -PROJECTION'))
+            """, sql_id=key.sql_id, child=key.child)
+            plan = "\n".join(line or "" for line, in lines)
+            if formatted_plan_matches(plan, key.sql_id, key.child, plan_hash):
+                result["plan"] = plan
+            else:
+                result["stats_issue"] = ("permission_denied" if re.search(r"no (?:select|read) privilege", plan, re.I)
+                                         else "display_cursor_unverified")
+                result["stats_step"] = step
+                return result, after
+        if not root:
+            result["stats_issue"] = "last_root_stats_unavailable"
+            result["stats_step"] = "V$SQL_PLAN_STATISTICS_ALL"
     except oracledb.Error as exc:
-        result["stats_issue"] = safe_code(exc)
-    return result
+        code = safe_code(exc)
+        result.update(stats_issue="permission_denied" if code in {"ORA-00942", "ORA-01031"} else "oracle_error",
+                      stats_step=step, stats_error=code)
+    return result, after
 
 
 def safe_code(exc) -> str:
@@ -200,14 +290,18 @@ def measure(connection, statement: str, binds: dict, repeats: int) -> tuple[dict
         samples = []
         reference = None
         stable = True
+        try:
+            before, _ = cursor_snapshot(stats, statement)
+        except oracledb.Error:
+            before = None
         for number in range(repeats + 1):
             started = perf_counter()
             rows = query.execute(statement, binds).fetchall()
             elapsed = (perf_counter() - started) * 1000
-            info = runtime_stats(stats, statement, include_plan=number in (0, repeats))
+            info, before = runtime_stats(stats, statement, before, include_plan=number in (0, repeats))
             if info["actual_rows"] is not None and info["actual_rows"] != len(rows):
-                info["stats_issue"] = "반환 행 수와 루트 통계 불일치"
-                for field in ("buffers", "reads", "actual_rows"):
+                info["stats_issue"] = "output_rows_mismatch"
+                for field in ("buffers", "reads", "actual_rows", "plan"):
                     info[field] = None
             samples.append({"elapsed_ms": elapsed, "rows": len(rows), **info})
             if reference is None:

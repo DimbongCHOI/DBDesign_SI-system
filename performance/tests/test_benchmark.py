@@ -2,6 +2,7 @@ import os
 import sqlite3
 from contextlib import closing
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -115,24 +116,137 @@ def test_missing_perf_credentials_never_use_demo_credentials(monkeypatch):
     connect.assert_not_called()
 
 
-def test_runtime_collection_checks_sql_identity_and_does_not_double_count_plan_steps():
-    statement = baseline_sql()
-    cursor = MagicMock()
-    cursor.fetchone.return_value = ("sql_id", 0)
-    cursor.execute.return_value = cursor
-    cursor.fetchall.side_effect = [
-        [(statement, 123)], [(11, 3, 0, 4)],
-        [("TABLE ACCESS", "FULL", "DBPROJECT_PERF", "프로젝트평가", None, "회차번호=:round_id")],
-        [("SELECT STATEMENT",), ("TABLE ACCESS FULL",)],
-    ]
-    result = oracle.runtime_stats(cursor, statement, include_plan=True)
-    assert result["buffers"] == 14 and result["reads"] == 0 and result["actual_rows"] == 4
-    assert result["plan"] == "SELECT STATEMENT\nTABLE ACCESS FULL"
-    assert result["operations"][0]["object"] == "프로젝트평가"
+SQL_ID = "abcde12345678"
+TAGGED = "/* phase4-test */\n" + baseline_sql()
+PLAN_LINES = [(f"SQL_ID  {SQL_ID}, child number 2",), ("Plan hash value: 123",), ("TABLE ACCESS FULL",)]
 
-    cursor.fetchall.side_effect = [[("other select", 123)]]
-    missing = oracle.runtime_stats(cursor, statement, include_plan=True)
-    assert all(missing[field] is None for field in ("plan", "buffers", "reads", "actual_rows"))
+
+def runtime_cursor(previous, *responses):
+    cursor = MagicMock()
+    cursor.fetchone.return_value = previous
+    cursor.execute.return_value = cursor
+    cursor.fetchall.side_effect = responses
+    return cursor
+
+
+def cached_cursor(*, child=2, address="AA", text=TAGGED, executions=1, full_fetches=1, loads=1):
+    return (SQL_ID, child, address, "fixture time", loads, text, 123, executions, full_fetches)
+
+
+def test_runtime_collection_checks_sql_identity_and_does_not_double_count_plan_steps():
+    cursor = runtime_cursor(
+        (SQL_ID, 2), [cached_cursor()], [(0, 1, 11, 3, 0, 4), (1, 1, 99, 3, 1, 4)],
+        [(1, "TABLE ACCESS", "FULL", "DBPROJECT_PERF", "프로젝트평가", None, "회차번호=:round_id")],
+        PLAN_LINES,
+    )
+    result, _ = oracle.runtime_stats(cursor, TAGGED, {}, include_plan=True)
+    assert result["buffers"] == 14 and result["reads"] == 0 and result["actual_rows"] == 4
+    assert result["plan"] == "\n".join(line for line, in PLAN_LINES)
+    assert result["operations"][0]["object"] == "프로젝트평가"
+    assert result["operations"][0]["starts"] == 1
+    assert (result["sql_id"], result["child"], result["plan_hash"]) == (SQL_ID, 2, 123)
+    assert result["cursor_source"] == "session_previous"
+    call = cursor.execute.call_args_list[2]
+    assert call.args[1]["address"] == "AA"
+    assert call.args[1]["plan_hash"] == 123
+
+
+@pytest.mark.parametrize("previous", [None, (SQL_ID, 0), ("other12345678", 0)])
+def test_execution_delta_identifies_the_child_when_previous_sql_is_missing_or_stale(previous):
+    before = {
+        oracle.CursorKey(SQL_ID, 0, "AB"): oracle.CursorSample(123, 10, 10, ("fixture time", 1)),
+        oracle.CursorKey(SQL_ID, 2, "AA"): oracle.CursorSample(123, 4, 4, ("fixture time", 1)),
+    }
+    cursor = runtime_cursor(
+        previous, [cached_cursor(child=0, address="AB", executions=10, full_fetches=10),
+                   cached_cursor(executions=5, full_fetches=5)],
+        [(0, 1, 11, 3, 0, 4)],
+    )
+    result, _ = oracle.runtime_stats(cursor, TAGGED, before, include_plan=False)
+    assert (result["sql_id"], result["child"], result["cursor_source"]) == (SQL_ID, 2, "tagged_full_fetch")
+
+
+@pytest.mark.parametrize("count", [1, 11])
+def test_reloaded_child_can_be_identified_with_reset_or_cumulative_counters(count):
+    before = {oracle.CursorKey(SQL_ID, 2, "AA"): oracle.CursorSample(123, 10, 10, ("fixture time", 1))}
+    cursor = runtime_cursor(
+        (SQL_ID, 2), [cached_cursor(loads=2, executions=count, full_fetches=count)], [(0, 1, 2, 0, 0, 4)],
+    )
+    result, _ = oracle.runtime_stats(cursor, TAGGED, before, include_plan=False)
+    assert result["cursor_source"] == "session_previous"
+    assert result["child"] == 2
+
+
+@pytest.mark.parametrize(("candidates", "issue"), [
+    ([], "cursor_not_in_v_sql"),
+    ([cached_cursor(text=TAGGED + " WHERE 1=0")], "sql_text_mismatch"),
+    ([cached_cursor(executions=1, full_fetches=0)], "cursor_execution_unconfirmed"),
+    ([cached_cursor(), cached_cursor(child=1, address="AB")], "cursor_execution_ambiguous"),
+])
+def test_runtime_collection_rejects_unverifiable_cursor(candidates, issue):
+    cursor = runtime_cursor(None, candidates)
+    result, _ = oracle.runtime_stats(cursor, TAGGED, {}, include_plan=True)
+    assert result["stats_issue"] == issue
+    assert all(result[field] is None for field in ("sql_id", "child", "plan", "buffers", "reads"))
+
+
+@pytest.mark.parametrize(("operations", "display", "issue"), [
+    ([], None, "cursor_plan_missing"),
+    ([(0, "SELECT STATEMENT", None, None, None, None, None)], [], "display_cursor_unverified"),
+    ([(0, "SELECT STATEMENT", None, None, None, None, None)], [("User has no SELECT privilege on V$SQL",)], "permission_denied"),
+    ([(0, "SELECT STATEMENT", None, None, None, None, None)], [(f"SQL_ID  {SQL_ID}, child number 0",), ("Plan hash value: 123",)], "display_cursor_unverified"),
+    ([(0, "SELECT STATEMENT", None, None, None, None, None)], [(f"SQL_ID  {SQL_ID}, child number 2",), ("Plan hash value: 456",)], "display_cursor_unverified"),
+])
+def test_runtime_collection_rejects_missing_plan_or_wrong_display(operations, display, issue):
+    cursor = runtime_cursor((SQL_ID, 2), [cached_cursor()], [(0, 1, None, None, None, 4)], operations, display)
+    result, _ = oracle.runtime_stats(cursor, TAGGED, {}, include_plan=True)
+    assert result["stats_issue"] == issue and result["plan"] is None
+    assert result["sql_id"] == SQL_ID and result["buffers"] is None and result["reads"] is None
+
+
+def test_runtime_collection_names_view_when_oracle_denies_access():
+    cursor = runtime_cursor((SQL_ID, 2), oracle.oracledb.DatabaseError(SimpleNamespace(full_code="ORA-00942")))
+    result, _ = oracle.runtime_stats(cursor, TAGGED, {}, include_plan=True)
+    assert (result["stats_issue"], result["stats_step"], result["stats_error"]) == ("permission_denied", "V$SQL", "ORA-00942")
+
+
+@pytest.mark.parametrize(("object_name", "operation", "owner", "starts", "valid"), [
+    ("프로젝트평가", "TABLE ACCESS", "DBPROJECT_PERF", 1, True),
+    ("EXISTING_EVAL_IX", "INDEX", "DBPROJECT_PERF", 1, True),
+    ("OTHER_IX", "INDEX", "DBPROJECT_PERF", 1, False),
+    ("프로젝트평가", "TABLE ACCESS", "DBPROJECT", 1, False),
+    ("프로젝트평가", "TABLE ACCESS", "DBPROJECT_PERF", 0, False),
+    ("프로젝트평가", "TABLE ACCESS", "DBPROJECT_PERF", None, False),
+    ("프로젝트평가", "VIEW", "DBPROJECT_PERF", 1, False),
+])
+def test_baseline_recognizes_executed_table_or_matching_index_only(object_name, operation, owner, starts, valid):
+    stage = {"last_operations": [{"object": object_name, "operation": operation, "owner": owner, "starts": starts}]}
+    indexes = [{"name": "EXISTING_EVAL_IX", "table": "프로젝트평가"}, {"name": "OTHER_IX", "table": "직원"}]
+    assert bool(cli.access_steps(stage, "프로젝트평가", indexes)) is valid
+
+
+@pytest.mark.parametrize("issue", ["permission_denied", "unrelated_object"])
+def test_apply_stops_before_ddl_on_an_unverified_baseline(monkeypatch, issue):
+    connection = MagicMock()
+    last = {"sql_id": SQL_ID, "child": 2, "plan_hash": 123}
+    plan = "\n".join(line for line, in PLAN_LINES)
+    if issue == "permission_denied":
+        last.update(stats_issue=issue, stats_step="V$SESSION", stats_error="ORA-00942")
+        plan = None
+    stage = {"last_plan": plan, "repeats": [last],
+             "last_operations": [{"owner": "DBPROJECT_PERF", "object": "직원",
+                                  "operation": "TABLE ACCESS", "starts": 1}]}
+    monkeypatch.setattr(cli, "prepare", Mock(return_value={"round": {"confirmed": False}}))
+    monkeypatch.setattr(cli, "index_inventory", Mock(return_value=[]))
+    monkeypatch.setattr(cli, "measure", Mock(return_value=(stage, [])))
+    ddl = Mock()
+    monkeypatch.setattr(cli, "timed", ddl)
+    report = {"verified": False, "stages": {}, "comparisons": {}, "maintenance": {}}
+    error = "ORA-00942" if issue == "permission_denied" else "프로젝트평가"
+    with pytest.raises(oracle.ExperimentError, match=error):
+        cli.benchmark(connection, BINDS, 10, True, report)
+    ddl.assert_not_called()
+    assert report["verified"] is False and set(report["stages"]) == {"baseline"}
 
 
 def test_repeat_measurement_excludes_first_and_preserves_unavailable_statistics(monkeypatch):
@@ -147,7 +261,8 @@ def test_repeat_measurement_excludes_first_and_preserves_unavailable_statistics(
     times = [(0, .1)] + [(i, i + .001 * i) for i in range(1, 11)]
     ticks = iter(value for pair in times for value in pair)
     monkeypatch.setattr(oracle, "perf_counter", lambda: next(ticks))
-    reads = Mock(return_value={"buffers": None, "reads": 0, "actual_rows": 1, "plan": "plan", "operations": []})
+    monkeypatch.setattr(oracle, "cursor_snapshot", Mock(return_value=({}, False)))
+    reads = Mock(return_value=({"buffers": None, "reads": 0, "actual_rows": 1, "plan": "plan", "operations": []}, {}))
     monkeypatch.setattr(oracle, "runtime_stats", reads)
     sample, rows = oracle.measure(connection, "SELECT mock", BINDS, 10)
     assert sample["first"]["elapsed_ms"] == pytest.approx(100)
@@ -183,16 +298,17 @@ def test_abc_workflow_validates_runtime_plans_and_publishes_sanitized_json(monke
     }
     reference = [(1001, "E2025001", "가상", "PM")]
 
-    def phase(object_name):
+    def phase(object_name, operation):
         return {"first": {"elapsed_ms": 10}, "median": {"elapsed_ms": 5, "buffers": 3, "reads": 0},
-                "last_plan": "actual simulated plan", "stable": True, "rows": 1,
-                "repeats": [{}] * 10,
-                "last_operations": [{"owner": "DBPROJECT_PERF", "object": object_name}]}, reference
+                "last_plan": "\n".join(line for line, in PLAN_LINES), "stable": True, "rows": 1,
+                "repeats": [{"sql_id": SQL_ID, "child": 2, "plan_hash": 123}] * 10,
+                "last_operations": [{"owner": "DBPROJECT_PERF", "object": object_name,
+                                     "operation": operation, "starts": 1}]}, reference
 
     monkeypatch.setattr(cli, "prepare", Mock(side_effect=[environment, environment]))
     monkeypatch.setattr(cli, "index_inventory", Mock(return_value=[]))
     monkeypatch.setattr(cli, "measure", Mock(side_effect=[
-        phase("프로젝트평가"), phase(INDEX_NAME), phase(MV_NAME),
+        phase("프로젝트평가", "TABLE ACCESS"), phase(INDEX_NAME, "INDEX"), phase(MV_NAME, "MAT_VIEW ACCESS"),
     ]))
     monkeypatch.setattr(cli, "fetch", Mock(side_effect=[[(1,)], [(16384,)]]))
     monkeypatch.setattr(cli, "timed", Mock(return_value=7))
@@ -208,9 +324,19 @@ def test_abc_workflow_validates_runtime_plans_and_publishes_sanitized_json(monke
     cli.benchmark(connection, BINDS, 10, True, report)
     assert report["verified"] and report["index_candidate"]["used"] and report["mv_used"]
     assert cli.measure.call_args_list[0].args[1] == cli.measure.call_args_list[1].args[1]
+    assert cli.measure.call_args_list[0].args[2] == cli.measure.call_args_list[1].args[2]
     public = cli.public_payload([report])
     assert [stage["name"] for stage in public["runs"][0]["stages"]] == ["baseline", "index", "mv"]
     assert "binds" not in public["runs"][0] and "last_plan" not in str(public)
+    correct_plan = report["stages"]["mv"]["last_plan"]
+    report["stages"]["mv"]["last_plan"] = correct_plan.replace("child number 2", "child number 3")
+    with pytest.raises(oracle.ExperimentError, match="반복 실행"):
+        cli.public_payload([report])
+    report["stages"]["mv"]["last_plan"] = correct_plan
+    report["stages"]["mv"]["last_operations"][0]["starts"] = 0
+    with pytest.raises(oracle.ExperimentError, match="실제 객체 접근"):
+        cli.public_payload([report])
+    report["stages"]["mv"]["last_operations"][0]["starts"] = 1
     report["comparisons"]["mv"]["same_order"] = False
     with pytest.raises(oracle.ExperimentError, match="결과 동일성"):
         cli.public_payload([report])
@@ -224,4 +350,5 @@ def test_isolated_oracle_baseline_returns_four_rows_per_employee():
         with connection.cursor() as cursor:
             rows = oracle.result_rows(cursor, baseline_sql(), {"round_id": round_id, "employee_id": None})
         assert rows and len(rows) == 4 * environment["shape"]["employees"]
+        assert all(len(row) == 15 for row in rows)
         assert equivalent(compare_rows(rows, rows))

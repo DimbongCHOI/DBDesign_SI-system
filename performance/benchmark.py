@@ -8,11 +8,12 @@ import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import oracledb
 
 from .oracle import (
-    ExperimentError, connect_perf, fetch, index_inventory, measure, prepare, refresh_probe,
+    ExperimentError, connect_perf, fetch, formatted_plan_matches, index_inventory, measure, prepare, refresh_probe,
     safe_code, timed,
 )
 from .queries import (
@@ -32,12 +33,46 @@ def write_json(path: Path, value: dict) -> None:
     temporary.replace(path)
 
 
-def uses(stage: dict, name: str) -> bool:
-    return any(step["object"] == name and step["owner"] == PERF_OWNER for step in stage["last_operations"])
+def access_steps(stage: dict, table: str, indexes: list[dict]) -> list[dict]:
+    table_indexes = {index["name"] for index in indexes if index["table"] == table}
+    return [
+        step for step in stage["last_operations"]
+        if step["owner"] == PERF_OWNER and (step["starts"] or 0) > 0
+        and ((step["object"] == table and step["operation"] in {"TABLE ACCESS", "MAT_VIEW ACCESS"})
+             or (step["object"] in table_indexes and step["operation"] == "INDEX"))
+    ]
+
+
+def has_runtime_plan(stage: dict) -> bool:
+    last = stage["repeats"][-1]
+    return bool(stage["last_plan"] and stage["last_operations"] and formatted_plan_matches(
+        stage["last_plan"], last.get("sql_id"), last.get("child"), last.get("plan_hash"),
+    ))
+
+
+def require_plan(stage: dict, name: str) -> None:
+    if has_runtime_plan(stage):
+        return
+    last = stage["repeats"][-1]
+    step = last.get("stats_step")
+    error = last.get("stats_error")
+    if last.get("stats_issue") == "permission_denied":
+        detail = f" ({error})" if error else ""
+        raise ExperimentError(
+            f"{name} 실행계획 수집 권한을 확인하세요. {step}{detail}. "
+            "승인된 PDB의 DBA가 performance/sql/04_cursor_stats_grants.sql을 적용해야 합니다."
+        )
+    issue = last.get("stats_issue", "plan_missing")
+    location = f" ({step})" if step else ""
+    raise ExperimentError(
+        f"{name}의 실제 커서 실행계획을 확인할 수 없습니다. 부분 보고서의 stats_issue={issue}{location}를 확인하세요."
+    )
 
 
 def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) -> None:
     source = baseline_sql()
+    tag = uuid4().hex
+    measured_source = f"/* phase4-{tag} */\n{source}"
     environment = prepare(connection, binds["round_id"], need_clean=True)
     environment.update(
         client_platform=platform.system(), python_version=platform.python_version(),
@@ -53,31 +88,39 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
         cursor.execute("ALTER SESSION SET QUERY_REWRITE_ENABLED=FALSE")
         original_indexes = index_inventory(cursor)
         report["indexes_before"] = original_indexes
-        baseline, reference = measure(connection, source, binds, repeats)
+        baseline, reference = measure(connection, measured_source, binds, repeats)
         stages["baseline"] = baseline
+        require_plan(baseline, "기준선")
+        baseline_access = access_steps(baseline, "프로젝트평가", original_indexes)
+        if not baseline_access:
+            raise ExperimentError("기준선 실제 계획에서 실행된 프로젝트평가 테이블 또는 소속 인덱스 접근을 찾을 수 없습니다.")
+        if not baseline["stable"] or not equivalent(compare_rows(reference, reference)):
+            raise ExperimentError("기준선의 반복 결과 또는 키 유일성을 확인하세요.")
         if not apply:
             report["note"] = "기준선 단독 측정"
             return
-        if not baseline["last_plan"] or not uses(baseline, "프로젝트평가"):
-            raise ExperimentError("기준선 커서 계획에서 프로젝트평가 접근 경로를 확인할 수 없습니다.")
-        if not baseline["stable"] or not equivalent(compare_rows(reference, reference)):
-            raise ExperimentError("기준선의 반복 결과 또는 키 유일성을 확인하세요.")
         if any(index["table"] == "프로젝트평가" and index["columns"][:1] == ["회차번호"]
                and index["status"] == "VALID" and index["visibility"] == "VISIBLE" for index in original_indexes):
             raise ExperimentError("이미 회차번호 선두 인덱스가 있으므로 후보 중복 여부를 검토하세요.")
         candidate = {
             "name": INDEX_NAME, "columns": ["회차번호", "피평가자직원번호"],
             "reason": "기준선 실제 계획의 프로젝트평가 접근과 회차·직원 바인드 조건",
-            "baseline_access": [
-                step for step in baseline["last_operations"] if step["object"] == "프로젝트평가"
-            ],
+            "baseline_access": baseline_access,
         }
         report["index_candidate"] = candidate
         maintenance["index_build_ms"] = timed(cursor, sql_file("index_candidate.sql"))
-        indexed, index_rows = measure(connection, source, binds, repeats)
+        indexed, index_rows = measure(connection, measured_source, binds, repeats)
         stages["index"] = indexed
         comparisons["index"] = compare_rows(reference, index_rows)
-        candidate["used"] = uses(indexed, INDEX_NAME) if indexed["last_operations"] else None
+        require_plan(indexed, "인덱스 단계")
+        candidate_steps = [
+            step for step in indexed["last_operations"] if step["owner"] == PERF_OWNER
+            and step["operation"] == "INDEX" and step["object"] == INDEX_NAME
+        ]
+        candidate["used"] = (
+            True if any((step["starts"] or 0) > 0 for step in candidate_steps)
+            else None if any(step["starts"] is None for step in candidate_steps) else False
+        )
 
         materialized = mv_sql(source)
         maintenance["mv_build_ms"] = timed(cursor, sql_file("create_evaluation_mv.sql"))
@@ -90,16 +133,15 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
               OR segment_name IN (SELECT index_name FROM USER_INDEXES WHERE table_name=:mv_name)
         """, mv_name=MV_NAME)[0][0]
         report["indexes_after"] = index_inventory(cursor)
-        mv_run, mv_rows = measure(connection, materialized, binds, repeats)
+        mv_run, mv_rows = measure(connection, f"/* phase4-{tag}-mv */\n{materialized}", binds, repeats)
         stages["mv"] = mv_run
         comparisons["mv"] = compare_rows(reference, mv_rows)
-        report["mv_used"] = uses(mv_run, MV_NAME) if mv_run["last_operations"] else None
+        require_plan(mv_run, "MV 단계")
+        report["mv_used"] = bool(access_steps(mv_run, MV_NAME, report["indexes_after"]))
         if not all(equivalent(check) for check in comparisons.values()):
             raise ExperimentError("기준선·인덱스·MV 출력이 일치하지 않습니다.")
         if not all(stage["stable"] for stage in stages.values()):
             raise ExperimentError("실험 단계 안에서 반복 결과가 변경되었습니다.")
-        if not all(stage["last_plan"] and stage["last_operations"] for stage in stages.values()):
-            raise ExperimentError("세 단계의 실제 커서 실행계획을 모두 확인해야 합니다.")
         if not report["mv_used"]:
             raise ExperimentError("실행계획에서 명시적 MV 접근을 확인할 수 없습니다.")
         if maintenance["mv_rows"] != environment["shape"]["evaluations"]:
@@ -123,9 +165,12 @@ def public_payload(reports: list[dict]) -> dict:
         maintenance = report["maintenance"]
         if set(stages) != set(STAGES) or report.get("mv_used") is not True:
             raise ExperimentError("Baseline / Index / MV와 실제 MV 사용 확인이 필요합니다.")
-        if any(not stages[name]["stable"] or not stages[name]["last_plan"]
-               or len(stages[name]["repeats"]) < 10 for name in STAGES):
+        if any(len(stages[name]["repeats"]) < 10 or not stages[name]["stable"]
+               or not has_runtime_plan(stages[name]) for name in STAGES):
             raise ExperimentError("반복 실행 결과와 횟수 조건을 확인하세요.")
+        if (not access_steps(stages["baseline"], "프로젝트평가", report["indexes_before"])
+                or not access_steps(stages["mv"], MV_NAME, report["indexes_after"])):
+            raise ExperimentError("기준선과 MV의 실제 객체 접근을 확인하세요.")
         if any(not equivalent(report["comparisons"][key]) for key in ("index", "mv")) or not all(
             maintenance.get(key) is True for key in REFRESH_CHECKS
         ):
