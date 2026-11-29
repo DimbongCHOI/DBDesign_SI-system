@@ -44,6 +44,18 @@ PowerShell에서 저장소 루트와 기존 백엔드 가상환경을 사용한�
 - 비공개 `performance/results/*.json`에는 SQL 해시, 바인드, 모든 샘플, 실제 계획, 최적화 경로, 갱신 및 할당 공간이 있다. 고정 뷰 통계를 수집할 수 없으면 해당 값은 NULL이다. 웹용 `frontend/public/performance-results.json`에는 게시 검증을 통과한 요약 수치만 저장한다. publish에 여러 보고서 경로를 주면 데이터 규모를 선택할 수 있다. 배포용 빌드는 게시 후 수행한다.
 - Oracle Free 26ai 설치에서 MV 권한과 `BUILD IMMEDIATE / REFRESH COMPLETE ON DEMAND` 지원은 C가 실제로 성공하고 `DISPLAY_CURSOR`에 MV 사용이 나타날 때 확인된 것으로 기록한다. 결과가 실패하면 부분 보고서를 남긴다. [Oracle MV 갱신 모드](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/CREATE-MATERIALIZED-VIEW.html)
 
+### ORA-06550과 비공개 보고서
+
+`--apply`는 DDL 및 평점 변경 전에 `SYS.DBMS_SNAPSHOT.REFRESH` 호출을 실행하지 않고 컴파일한다. Oracle의 공개 동의어 `DBMS_MVIEW`는 `SYS.DBMS_SNAPSHOT`을 가리킨다. `SYS.DBMS_MVIEW`로 호출하면 `ORA-06550 / PLS-00201`이 생길 수 있다. 기존 계정에서 바른 이름으로 컴파일·갱신이 성공하면 추가 GRANT가 필요 없다. 올바른 이름에 대한 실행 권한이 실제로 없을 때만 DBA가 승인된 PDB에서 `GRANT EXECUTE ON SYS.DBMS_SNAPSHOT TO DBPROJECT_PERF;`를 적용한다. [Oracle DBMS_MVIEW](https://docs.oracle.com/en/database/oracle/oracle-database/26/arpls/DBMS_MVIEW.html)
+
+Oracle 예외 발생 시 비공개 보고서의 `failure`에 실험 단계, 작업, 코드, 정제한 메시지와 확인 가능한 PL/SQL 위치를 기록한다. 첫 오류와 원복 중 오류가 함께 발생하면 원복 오류는 `maintenance.restore_error`에 따로 남는다. Windows PowerShell에서는 파일을 UTF-8 원문 문자열로 읽어 파싱할 수 있다.
+
+```powershell
+$report = ConvertFrom-Json -InputObject (Get-Content -LiteralPath 'performance/results/medium.json' -Raw -Encoding UTF8)
+$report.error
+$report.maintenance
+```
+
 ### 커서와 접근 경로 확인
 
 실행마다 SQL 주석에 고유 태그를 붙인다. A와 B는 태그까지 동일한 SQL과 바인드를 공유한다. SQL 실행 직후 `V$SESSION.PREV_SQL_ID`와 child를 참고하고, 태그·전체 SQL 텍스트가 일치하는 `V$SQL`의 child별 `EXECUTIONS`와 `END_OF_FETCH_COUNT` 증가분으로 이번에 끝까지 가져온 child를 확인한다. 이전 SQL ID가 다른 문장을 가리켜도 증가분이 맞는 child가 하나인 경우 그 child를 사용할 수 있다. 통계 조회는 측정 시간에서 제외한다. [Oracle V$SESSION](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-SESSION.html) · [Oracle V$SQL](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-SQL.html)
@@ -66,6 +78,6 @@ PowerShell에서 저장소 루트와 기존 백엔드 가상환경을 사용한�
 .\backend\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider performance/tests
 ```
 
-cleanup은 실험 스키마의 후보 인덱스와 MV 두 이름만 제거한다. 평점 갱신·복구 검증이 중단되고 비공개 보고서에 `maintenance.probe_recovery`가 남으면 담당자가 실험 스키마의 해당 합성 키와 원값을 확인해 복원하고 MV를 다시 전체 갱신한다. 강제 종료나 접속 손실에 대비해 단계 4 이후의 실험 스키마 스냅샷을 보관한다. 규모를 바꿀 때는 그 크기의 초기 스냅샷을 복원하거나 순서 1~4로 새 실험 복제본을 준비한다. 보호 대상과 실험 데이터가 같은 PDB에 있으면 PDB 전체가 아닌 실험 스키마 범위만 복구한다.
+cleanup은 실험 스키마의 후보 인덱스와 MV 두 이름만 제거한다. 갱신이 중단돼 `maintenance.probe_recovery`가 남으면 먼저 비공개 보고서를 백업하고 합성 키의 현재 값과 기록된 원값을 대조한다. 필요한 경우 해당 평점을 복원한 뒤 기준선·MV 결과와 무결성을 확인한다. 재측정을 위한 두 파생 객체 정리는 원본 데이터 상태를 확인한 뒤 진행한다. 강제 종료나 접속 손실에 대비해 단계 4 이후의 실험 스키마 스냅샷을 보관한다. 규모를 바꿀 때는 그 크기의 초기 스냅샷을 복원하거나 순서 1~4로 새 실험 복제본을 준비한다. 보호 대상과 실험 데이터가 같은 PDB에 있으면 실험 스키마 범위만 복구한다.
 
 Mock 테스트는 SQLite 메모리 데이터와 드라이버 모의를 사용한다. 실험 계정이 준비되면 셸의 `RUN_ORACLE_PERF_TESTS=1`과 `PERF_TEST_ROUND_ID`로 읽기 전용 통합 테스트를 실행할 수 있다. 실제 인덱스·MV 비교와 갱신 검증은 별도의 CLI `run --apply`로 수행한다.

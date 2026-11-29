@@ -13,8 +13,8 @@ from uuid import uuid4
 import oracledb
 
 from .oracle import (
-    ExperimentError, connect_perf, fetch, formatted_plan_matches, index_inventory, measure, prepare, refresh_probe,
-    safe_code, timed,
+    ExperimentError, OracleOperationError, check_refresh_call, connect_perf, fetch, formatted_plan_matches,
+    index_inventory, measure, oracle_operation, prepare, refresh_probe, timed,
 )
 from .queries import (
     BASELINE_PATH, INDEX_NAME, MV_NAME, PERF_OWNER, baseline_sql, compare_rows, equivalent, mv_sql,
@@ -73,7 +73,8 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
     source = baseline_sql()
     tag = uuid4().hex
     measured_source = f"/* phase4-{tag} */\n{source}"
-    environment = prepare(connection, binds["round_id"], need_clean=True)
+    with oracle_operation("준비", "스키마 무결성 및 기존 실험 객체 확인"):
+        environment = prepare(connection, binds["round_id"], need_clean=True)
     environment.update(
         client_platform=platform.system(), python_version=platform.python_version(),
         statistics_level="ALL", query_rewrite_enabled=False, arraysize=200,
@@ -84,11 +85,15 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
         raise ExperimentError("실제 갱신 검증은 미확정 실험 회차를 선택해야 합니다.")
     stages, comparisons, maintenance = (report[key] for key in ("stages", "comparisons", "maintenance"))
     with connection.cursor() as cursor:
-        cursor.execute("ALTER SESSION SET STATISTICS_LEVEL=ALL")
-        cursor.execute("ALTER SESSION SET QUERY_REWRITE_ENABLED=FALSE")
-        original_indexes = index_inventory(cursor)
+        with oracle_operation("준비", "실험 세션 및 인덱스 목록 확인"):
+            cursor.execute("ALTER SESSION SET STATISTICS_LEVEL=ALL")
+            cursor.execute("ALTER SESSION SET QUERY_REWRITE_ENABLED=FALSE")
+            original_indexes = index_inventory(cursor)
+        if apply:
+            check_refresh_call(cursor)
         report["indexes_before"] = original_indexes
-        baseline, reference = measure(connection, measured_source, binds, repeats)
+        with oracle_operation("Baseline", "기준선 SQL 측정"):
+            baseline, reference = measure(connection, measured_source, binds, repeats)
         stages["baseline"] = baseline
         require_plan(baseline, "기준선")
         baseline_access = access_steps(baseline, "프로젝트평가", original_indexes)
@@ -108,8 +113,10 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
             "baseline_access": baseline_access,
         }
         report["index_candidate"] = candidate
-        maintenance["index_build_ms"] = timed(cursor, sql_file("index_candidate.sql"))
-        indexed, index_rows = measure(connection, measured_source, binds, repeats)
+        with oracle_operation("Index", "후보 인덱스 생성"):
+            maintenance["index_build_ms"] = timed(cursor, sql_file("index_candidate.sql"))
+        with oracle_operation("Index", "인덱스 적용 SQL 측정"):
+            indexed, index_rows = measure(connection, measured_source, binds, repeats)
         stages["index"] = indexed
         comparisons["index"] = compare_rows(reference, index_rows)
         require_plan(indexed, "인덱스 단계")
@@ -123,17 +130,21 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
         )
 
         materialized = mv_sql(source)
-        maintenance["mv_build_ms"] = timed(cursor, sql_file("create_evaluation_mv.sql"))
-        maintenance["mv_stats_ms"] = timed(cursor, """
-            BEGIN SYS.DBMS_STATS.GATHER_TABLE_STATS('DBPROJECT_PERF','PERF_EVALUATION_AVG_MV'); END;
-        """)
-        maintenance["mv_rows"] = fetch(cursor, "SELECT COUNT(*) FROM DBPROJECT_PERF.PERF_EVALUATION_AVG_MV")[0][0]
-        maintenance["mv_allocated_bytes"] = fetch(cursor, """
-            SELECT SUM(bytes) FROM USER_SEGMENTS WHERE segment_name=:mv_name
-              OR segment_name IN (SELECT index_name FROM USER_INDEXES WHERE table_name=:mv_name)
-        """, mv_name=MV_NAME)[0][0]
-        report["indexes_after"] = index_inventory(cursor)
-        mv_run, mv_rows = measure(connection, f"/* phase4-{tag}-mv */\n{materialized}", binds, repeats)
+        with oracle_operation("MV", "Materialized View 생성"):
+            maintenance["mv_build_ms"] = timed(cursor, sql_file("create_evaluation_mv.sql"))
+        with oracle_operation("MV", "DBMS_STATS로 MV 통계 수집"):
+            maintenance["mv_stats_ms"] = timed(cursor, """
+                BEGIN SYS.DBMS_STATS.GATHER_TABLE_STATS('DBPROJECT_PERF','PERF_EVALUATION_AVG_MV'); END;
+            """)
+        with oracle_operation("MV", "MV 건수·할당 공간과 인덱스 조회"):
+            maintenance["mv_rows"] = fetch(cursor, "SELECT COUNT(*) FROM DBPROJECT_PERF.PERF_EVALUATION_AVG_MV")[0][0]
+            maintenance["mv_allocated_bytes"] = fetch(cursor, """
+                SELECT SUM(bytes) FROM USER_SEGMENTS WHERE segment_name=:mv_name
+                  OR segment_name IN (SELECT index_name FROM USER_INDEXES WHERE table_name=:mv_name)
+            """, mv_name=MV_NAME)[0][0]
+            report["indexes_after"] = index_inventory(cursor)
+        with oracle_operation("MV", "MV 적용 SQL 측정"):
+            mv_run, mv_rows = measure(connection, f"/* phase4-{tag}-mv */\n{materialized}", binds, repeats)
         stages["mv"] = mv_run
         comparisons["mv"] = compare_rows(reference, mv_rows)
         require_plan(mv_run, "MV 단계")
@@ -149,7 +160,8 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
         refresh_probe(connection, source, materialized, binds, reference, maintenance)
         if not all(maintenance.get(flag) for flag in REFRESH_CHECKS):
             raise ExperimentError("MV 갱신 또는 복원 후 값이 일치하지 않습니다.")
-        final_state = prepare(connection, binds["round_id"], need_clean=False)
+        with oracle_operation("검증", "원복 후 스키마 무결성과 건수 확인"):
+            final_state = prepare(connection, binds["round_id"], need_clean=False)
         report["shape_after"] = final_state["shape"]
         if final_state["shape"] != environment["shape"]:
             raise ExperimentError("실험 전후 데이터 건수가 다릅니다.")
@@ -200,7 +212,7 @@ def public_payload(reports: list[dict]) -> dict:
 
 
 def cleanup(connection) -> None:
-    with connection.cursor() as cursor:
+    with oracle_operation("정리", "실험 인덱스·MV 제거"), connection.cursor() as cursor:
         if fetch(cursor, "SELECT 1 FROM USER_MVIEWS WHERE mview_name=:name", name=MV_NAME):
             cursor.execute("DROP MATERIALIZED VIEW DBPROJECT_PERF.PERF_EVALUATION_AVG_MV")
         if fetch(cursor, "SELECT 1 FROM USER_INDEXES WHERE index_name=:name", name=INDEX_NAME):
@@ -255,16 +267,18 @@ def main(argv: list[str] | None = None) -> int:
             print("실험 보고서를 저장했습니다. 검증 완료" if report["verified"] else "기준선 단독 보고서를 저장했습니다.")
         return 0
     except (ExperimentError, oracledb.Error, OSError, KeyError, ValueError, TypeError) as exc:
+        if isinstance(exc, oracledb.Error):
+            exc = OracleOperationError("준비", "Oracle 성능 세션 연결 또는 종료", exc)
         if isinstance(exc, ExperimentError):
             message = str(exc)
-        elif isinstance(exc, oracledb.Error):
-            message = safe_code(exc)
         else:
             message = "보고서 형식 또는 파일 경로를 확인하세요."
         print(message, file=sys.stderr)
-        if report and report["stages"]:
+        if report and (report["stages"] or isinstance(exc, OracleOperationError)):
             report["verified"] = False
             report["error"] = message
+            if isinstance(exc, OracleOperationError):
+                report["failure"] = exc.diagnostic
             try:
                 write_json(args.output, report)
                 print("부분 결과를 비공개 보고서에 저장했습니다.", file=sys.stderr)

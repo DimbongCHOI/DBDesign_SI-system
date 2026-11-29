@@ -27,6 +27,29 @@ class ExperimentError(RuntimeError):
     """Safe, operator-facing error."""
 
 
+class OracleOperationError(ExperimentError):
+    def __init__(self, stage: str, operation: str, exc: oracledb.Error):
+        code = safe_code(exc)
+        details = oracle_error_details(exc)
+        self.diagnostic = {"code": code, "stage": stage, "operation": operation, "details": details}
+        summary = " / ".join(
+            f"{item['code']} {item['message']}" for item in details if item["code"] != code
+        )
+        suffix = f" · {summary}" if summary else ""
+        description = f" {ERROR_DETAILS[code]}" if code in ERROR_DETAILS else ""
+        first_location = next((item for item in details if "line" in item), None)
+        location = f" · 줄 {first_location['line']}, 열 {first_location['column']}" if first_location else ""
+        super().__init__(f"{stage} / {operation} · {code}{description}{location}{suffix}")
+
+
+@contextmanager
+def oracle_operation(stage: str, operation: str):
+    try:
+        yield
+    except oracledb.Error as exc:
+        raise OracleOperationError(stage, operation, exc) from None
+
+
 @contextmanager
 def connect_perf():
     load_dotenv(Path(__file__).with_name(".env"), interpolate=False, encoding="utf-8-sig")
@@ -278,6 +301,42 @@ def safe_code(exc) -> str:
     return code if isinstance(code, str) and re.fullmatch(r"(?:ORA-\d{5}|DPY-\d{4})", code) else "Oracle 오류"
 
 
+ERROR_DETAILS = {
+    "ORA-06550": "PL/SQL 컴파일 오류",
+    "PLS-00201": "PL/SQL 식별자를 해석할 수 없습니다",
+    "PLS-00302": "패키지 구성 요소를 찾을 수 없습니다",
+    "PLS-00306": "프로시저 인자 개수 또는 자료형이 일치하지 않습니다",
+    "ORA-00942": "객체가 없거나 조회할 수 없습니다",
+    "ORA-01031": "실행에 필요한 권한이 없습니다",
+    "ORA-04043": "지정된 객체를 찾을 수 없습니다",
+    "ORA-06508": "호출할 PL/SQL 프로그램을 찾을 수 없습니다",
+    "ORA-06512": "PL/SQL 호출 스택",
+    "ORA-12008": "Materialized View 갱신 중 하위 오류 발생",
+}
+
+
+def oracle_error_details(exc: oracledb.Error) -> list[dict]:
+    error = exc.args[0] if exc.args else None
+    raw = getattr(error, "message", "") or ""
+    details = []
+    for match in re.finditer(r"\b(?:ORA|PLS)-\d{5}\b", raw):
+        code = match[0]
+        item = {"code": code, "message": ERROR_DETAILS.get(code, "Oracle이 추가 오류를 반환했습니다")}
+        tail = raw[match.end():].split("\n", 1)[0]
+        if code == "ORA-06550":
+            # Oracle localizes the labels preceding these two numeric coordinates.
+            position = re.match(r"\D*(\d+)\s*,\s*\D*(\d+)", tail)
+            if position:
+                item.update(line=int(position[1]), column=int(position[2]))
+        if code == "PLS-00201":
+            identifier = re.search(r"'(SYS\.DBMS_(?:MVIEW|SNAPSHOT|STATS|XPLAN)(?:\.REFRESH)?)'", tail)
+            if identifier:
+                item["message"] += f" ({identifier[1]})"
+        if item not in details:
+            details.append(item)
+    return details
+
+
 def measured_median(samples: list[dict], field: str) -> float | None:
     values = [sample[field] for sample in samples if sample[field] is not None]
     return median(values) if values else None
@@ -332,14 +391,20 @@ def timed(cursor, sql: str) -> float:
     return (perf_counter() - started) * 1000
 
 
-REFRESH_SQL = """
-    BEGIN SYS.DBMS_MVIEW.REFRESH('DBPROJECT_PERF.PERF_EVALUATION_AVG_MV', 'C', atomic_refresh=>TRUE); END;
-"""
+# DBMS_MVIEW is Oracle's public synonym. Use the actual SYS package explicitly.
+REFRESH_CALL = "SYS.DBMS_SNAPSHOT.REFRESH('DBPROJECT_PERF.PERF_EVALUATION_AVG_MV', 'C', atomic_refresh=>TRUE);"
+REFRESH_SQL = f"BEGIN {REFRESH_CALL} END;"
+
+
+def check_refresh_call(cursor) -> None:
+    with oracle_operation("MV", "갱신 호출 사전 컴파일"):
+        cursor.execute(f"BEGIN IF FALSE THEN {REFRESH_CALL} END IF; END;")
 
 
 def refresh_probe(connection, base: str, materialized: str, binds: dict, reference: list[tuple], record: dict) -> None:
     with connection.cursor() as cursor:
-        row = fetch(cursor, """
+        with oracle_operation("MV", "갱신 검증용 평점 조회"):
+            row = fetch(cursor, """
             SELECT i.평가번호,i.평가항목번호,i.평점
             FROM DBPROJECT_PERF.평가항목결과 i
             JOIN DBPROJECT_PERF.프로젝트평가 p ON p.평가번호=i.평가번호
@@ -347,7 +412,7 @@ def refresh_probe(connection, base: str, materialized: str, binds: dict, referen
             WHERE p.회차번호=:round_id AND (:employee_id IS NULL OR p.피평가자직원번호=:employee_id)
               AND r.확정여부='N' AND i.평점 BETWEEN 2 AND 4
             ORDER BY i.평가번호,i.평가항목번호 FETCH FIRST 1 ROW ONLY
-        """, **binds)
+            """, **binds)
         if not row:
             raise ExperimentError("갱신 검증에는 선택 범위의 미확정 2~4점 항목이 필요합니다.")
         evaluation_id, item_id, original = row[0]
@@ -358,26 +423,48 @@ def refresh_probe(connection, base: str, materialized: str, binds: dict, referen
             WHERE 평가번호=:evaluation_id AND 평가항목번호=:item_id AND 평점=:old_rating
         """
         record["probe_recovery"] = {**target, "original": original, "probe": changed}
-        cursor.execute(update, **target, old_rating=original, new_rating=changed)
+        with oracle_operation("MV", "검증용 평점 변경"):
+            cursor.execute(update, **target, old_rating=original, new_rating=changed)
         if cursor.rowcount != 1:
             connection.rollback()
             raise ExperimentError("갱신 검증 항목이 변경되었습니다.")
-        try:
-            connection.commit()
-            updated = result_rows(cursor, base, binds)
-            old_mv = result_rows(cursor, materialized, binds)
-            record["saw_source_change"] = updated != reference and old_mv == reference
-            record["refresh_ms"] = timed(cursor, REFRESH_SQL)
-            record["matches_after_refresh"] = equivalent(compare_rows(updated, result_rows(cursor, materialized, binds)))
-        finally:
+        def restore() -> None:
             cursor.execute(update, **target, old_rating=changed, new_rating=original)
             if cursor.rowcount != 1:
                 connection.rollback()
                 raise ExperimentError("실험 항목 복구를 확인하세요. 비공개 보고서의 probe_recovery를 참고하세요.")
             connection.commit()
-            record["restore_refresh_ms"] = timed(cursor, REFRESH_SQL)
-            record["restored"] = (
-                result_rows(cursor, base, binds) == reference and result_rows(cursor, materialized, binds) == reference
-            )
-            if record["restored"]:
-                del record["probe_recovery"]
+
+        run_failed = False
+        try:
+            with oracle_operation("MV", "변경 커밋 및 갱신 전 결과 조회"):
+                connection.commit()
+                updated = result_rows(cursor, base, binds)
+                old_mv = result_rows(cursor, materialized, binds)
+                record["saw_source_change"] = updated != reference and old_mv == reference
+            with oracle_operation("MV", "변경 평점으로 전체 갱신"):
+                record["refresh_ms"] = timed(cursor, REFRESH_SQL)
+            with oracle_operation("MV", "갱신 결과 비교"):
+                record["matches_after_refresh"] = equivalent(compare_rows(
+                    updated, result_rows(cursor, materialized, binds),
+                ))
+        except BaseException:
+            run_failed = True
+            raise
+        finally:
+            try:
+                with oracle_operation("MV", "원본 평점 복원"):
+                    restore()
+                with oracle_operation("MV", "원복 후 전체 갱신"):
+                    record["restore_refresh_ms"] = timed(cursor, REFRESH_SQL)
+                with oracle_operation("MV", "원복 결과 비교"):
+                    record["restored"] = (
+                        result_rows(cursor, base, binds) == reference
+                        and result_rows(cursor, materialized, binds) == reference
+                    )
+                if record["restored"]:
+                    del record["probe_recovery"]
+            except ExperimentError as exc:
+                record["restore_error"] = exc.diagnostic if isinstance(exc, OracleOperationError) else {"message": str(exc)}
+                if not run_failed:
+                    raise

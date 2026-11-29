@@ -7,19 +7,26 @@ Phase 3에서 검증한 평가번호 평균, 유형 평균, 가중치 재분배,
 | 상태 | 범위 |
 | --- | --- |
 | **IMPLEMENTED** | 전용 스키마 설치·합성 확대 SQL, A/B/C 측정 및 검증 CLI, 보고서 게시, React 비교 화면 |
-| **VERIFIED** | 성능 테스트 37개(실제 Oracle 기준선 조회 1개 포함), FastAPI 회귀 96개(시연 Oracle 읽기 포함). |
-| **VERIFIED** | `DBPROJECT_PERF`의 1001회차 기준선 조회와 15개 출력 컬럼을 Oracle에서 확인했다. 직원 170명, 평가 12,800건, 항목 25,600건인 실험 데이터에서 680행이 반환됐다. |
-| **BLOCKED** | 전용 계정에 실제 커서 조회 권한이 없어 A/B/C 비교, 인덱스 및 MV 생성·갱신 비용 측정은 대기 중이다. |
+| **VERIFIED** | Oracle Free 26ai `DBPROJECT_PERF`에서 평가회차 1001, 전체 직원 조건으로 A/B/C를 실측했다. 직원 170명, 평가 12,800건, 평가항목 25,600건이며 선택 회차에는 평가 1,024건, 항목 2,048건이 있다. |
+| **VERIFIED** | 성능 테스트 42개(실제 Oracle 조회 및 갱신 호출 컴파일 포함), FastAPI 회귀 96개, TypeScript와 Vite 빌드, Chrome에서 게시된 표·그래프 확인. |
 
-| 단계 | 실제 반복 중앙값 | 실제 Buffers / Reads | 실제 실행계획 | Oracle 동일성 |
-| --- | --- | --- | --- | --- |
-| A · Baseline | 부분 보고서 · 비교 미완료 | 미측정 | 권한 오류 | 680행·15컬럼, 반복 결과 확인 |
-| B · Index | 미측정 | 미측정 | 미수집 | 기준선 권한 해결 대기 |
-| C · Materialized View | 미측정 | 미측정 | 미수집 | 기준선 권한 해결 대기 |
+| 단계 | 최초 실행(ms) | 반복 중앙값(ms) | Buffers 중앙값 | Reads 중앙값 | 실제 접근 / Plan Hash |
+| --- | ---: | ---: | ---: | ---: | --- |
+| A · Baseline | 46.864 | 13.827 | 296 | 0 | 프로젝트평가 테이블 / 4171015844 |
+| B · Index | 37.761 | 11.912 | 296 | 0 | 후보 인덱스 미사용 / 4171015844 |
+| C · Materialized View | 22.706 | 4.145 | 82 | 0 | `PERF_EVALUATION_AVG_MV` 사용 / 2923059526 |
 
-초기 부분 보고서의 마지막 표본은 `ORA-00942`, SQL ID·child·계획은 NULL, 접근 목록은 빈 배열이었다. 실제 시연에서 쓰는 계정과 독립적인 성능 계정으로 `SYS.V_$SESSION`, `SYS.V_$SQL`, `SYS.V_$SQL_PLAN`, `SYS.V_$SQL_PLAN_STATISTICS_ALL`을 직접 조회했으며 모두 `ORA-00942`였다. 또한 `DBMS_XPLAN.DISPLAY_CURSOR`는 `V$SQL` 조회 권한 부재를 반환했다. 성능 스키마에 실험 후보 인덱스 및 MV는 존재하지 않았다. [기존 계정 권한 부여 절차](../performance/README.md)
+세 단계는 10회 반복 모두 680행을 반환했다. 기준선과 각 비교군의 15개 컬럼, 행 다중집합, 정렬과 키 유일성을 대조했다. A와 B의 Plan Hash와 Buffers가 같고 후보 인덱스 연산은 실행되지 않았으므로, 이번 B의 경과시간 차이를 후보 인덱스 효과로 해석할 근거는 없다. MV는 반복 조회의 Buffers를 296에서 82로 줄였다. 세 단계의 물리적 읽기 중앙값은 모두 0이다. 이번 반복 수치는 해당 실험 데이터와 캐시 조건의 결과다.
 
-보호 대상의 읽기 전용 점검에서 `DBPROJECT`와 `DBPROJECT_DEMO`는 각각 테이블 27개, 활성 트리거 22개, 평가 512건, 항목 1,024건이었으며 새 실험 인덱스·MV는 없었다. 기존 구축 SQL 8개와 Phase 3 기준선 파일도 Git 기준과 일치했다.
+MV는 12,800행에 589,824바이트를 할당했다. 생성은 110.940ms, 통계 수집은 75.348ms, 변경 적용 전체 갱신은 321.786ms, 원복 후 전체 갱신은 114.807ms였다. 변경한 평가항목이 갱신 후 기준선과 일치했고, 원복 후 기준선과 MV 모두 변경 전 결과와 일치했다. 평가 12,800행과 평가항목 25,600행의 전체 데이터 해시도 실험 전후 일치했다.
+
+### 실행 중 오류와 복구
+
+- 첫 실험은 커서 뷰 조회 권한이 없어 `ORA-00942`로 중단됐다. DBA가 해당 PDB의 전용 계정에 커서 조회 권한을 적용한 뒤 실행 통계를 수집했다.
+- 두 번째 실험은 세 단계의 동일성 확인 후 MV 갱신에서 `ORA-06550`과 `PLS-00201`을 만났다. 읽기 전용 사전 컴파일에서 `SYS.DBMS_MVIEW`를 재현했고, 공개 동의어 `DBMS_MVIEW`의 실제 대상이 `SYS.DBMS_SNAPSHOT`임을 확인했다. 호출을 실제 패키지 이름으로 수정했으며 현재 계정에 추가 GRANT 없이 갱신을 완료했다. [Oracle DBMS_MVIEW](https://docs.oracle.com/en/database/oracle/oracle-database/26/arpls/DBMS_MVIEW.html)
+- 실패한 비공개 보고서를 별도 보관했다. 대상 평점의 원래 값과 기준선·기존 MV의 결과를 확인한 뒤 이전 실행의 실험 인덱스와 MV 두 객체만 정리하고 재실행했다. 재실행 후 MV 상태는 `FRESH / VALID`다. [실험 복구 절차](../performance/README.md)
+
+실측용 DDL과 DML은 `DBPROJECT_PERF`에서만 실행했다. 과거 보호 대상 읽기 전용 점검에서 `DBPROJECT`와 `DBPROJECT_DEMO`는 각각 테이블 27개, 활성 트리거 22개, 평가 512건, 항목 1,024건이었다.
 
 ## 방법과 비교군
 
@@ -38,13 +45,13 @@ Phase 3에서 검증한 평가번호 평균, 유형 평균, 가중치 재분배,
 - 실험 세션에서 `STATISTICS_LEVEL=ALL`을 사용한다. 실험별 태그·전체 SQL 텍스트와 child별 실행·전체 fetch 증가분을 대조해 이번 실행을 특정한 뒤 `DBMS_XPLAN.DISPLAY_CURSOR(..., 'ALLSTATS LAST ...')`의 SQL ID·child·Plan Hash를 확인한다. Buffers는 루트 연산의 일관·현재 모드 읽기 합, Reads는 물리적 블록 읽기, Rows는 실제 fetch 행 수와 가능한 경우 루트 `LAST_OUTPUT_ROWS`를 기록한다. 수집 불가 값은 NULL이며 중앙값에 사용된 유효 표본 수를 별도로 기록한다. [Oracle 실행계획 통계](https://docs.oracle.com/en/database/oracle/oracle-database/26/arpls/DBMS_XPLAN.html) · [Oracle LAST 통계 컬럼](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-SQL_PLAN_STATISTICS_ALL.html)
 - 결과 집합은 모든 컬럼의 다중집합을 양방향으로 대조한다. 이는 양방향 MINUS의 차이 검사에 행의 중복 수를 추가한 방식이며, A의 출력 전부를 메모리에 유지해 B DDL 이전의 값과 비교할 수 있다. 세 시점의 차이를 각각 기록하고 키 유일성과 순서 일치는 별도로 판정한다. 점수는 Decimal로 받아 원점수와 반올림 값까지 동등해야 한다. 보고서 파일에는 개별 직원 결과값을 저장하지 않는다.
 
-### 비용과 성능 차이에 대한 가설
+### 비용과 성능 차이
 
-후보 인덱스는 회차나 직원 선택도가 높을 때 테이블 접근을 줄일 수 있다. 회차의 데이터 비중이 크면 테이블 전체 스캔보다 무작위 접근이 비싸질 수 있고, 인덱스는 추가 저장공간과 변경 비용이 든다. A/B의 접근 경로 및 Buffers·Reads 패턴으로 설명을 검증할 예정이다.
+이번 전체 직원 조회에서는 A와 B가 같은 테이블 접근을 사용했다. 후보 인덱스는 회차나 직원 선택도가 높을 때 접근 비용을 줄일 수 있으므로, 직원 상세 범위의 효과는 별도 바인드와 실행계획으로 확인한다.
 
 MV는 항목·평가번호 조인과 첫 집계를 사전 계산해 반복 읽기 비용을 줄일 수 있다. 유형별 집계와 가중치 적용은 조회 시 실행한다. `BUILD IMMEDIATE` 생성 시간, 추가 MV 통계 수집 시간, 할당 공간과 `REFRESH COMPLETE ON DEMAND` 갱신 시간을 따로 기록한다. 갱신 주기는 실험 배치 직후의 수동 실행이며, 원자료 변경과 갱신 사이에는 이전 값이 남는다. 검증은 실험 스키마의 미확정 항목 한 건을 바꿔 갱신 뒤 값을 대조하고, 원값 복원 후 전체 갱신까지 확인한다. 실제 Oracle Free 권한과 지원 여부, 효과와 한계는 설치 환경에서 세 단계를 실행한 결과로 판정한다. [Oracle MV 생성·갱신](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/CREATE-MATERIALIZED-VIEW.html)
 
 ## 재현 및 게시
 
 - 계정 생성, 01 → 02 → 선택적 합성 확대 → 03, 무결성·통계 수집, 규모별 데이터 수, CLI와 스냅샷 복구 절차를 제공한다. [성능 실험 사용법](../performance/README.md)
-- 검증된 요약만 정적 결과 파일로 게시한다. 실험 실행 API는 제공하지 않는다. 결과 파일이 없을 때 React는 **아직 실험 결과가 없습니다**를 표시한다.
+- 1001회차 검증 결과를 정적 요약에 게시했다. React의 **성능 개선 결과**에서 비교표와 그래프로 조회한다. 실험 실행은 개발자 CLI에서 수행한다. [게시 파일](../frontend/public/performance-results.json)

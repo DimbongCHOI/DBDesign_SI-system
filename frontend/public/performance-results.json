@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "verified": true,
+  "runs": [
+    {
+      "created_at": "2026-11-29T06:26:53.550771+00:00",
+      "oracle_version": "23.26.4.0.0",
+      "round": {
+        "id": 1001,
+        "year": 2027,
+        "half": "상반기",
+        "confirmed": false
+      },
+      "shape": {
+        "employees": 170,
+        "rounds": 14,
+        "evaluations": 12800,
+        "items": 25600,
+        "round_evaluations": 1024,
+        "round_items": 2048
+      },
+      "scope": "전체 직원",
+      "index_used": false,
+      "index_name": "PERF_EVAL_ROUND_EMP_IX",
+      "mv_name": "PERF_EVALUATION_AVG_MV",
+      "stages": [
+        {
+          "name": "baseline",
+          "first_ms": 46.864100033417344,
+          "median_ms": 13.826650014379993,
+          "buffers": 296.0,
+          "reads": 0.0,
+          "rows": 680,
+          "repeats": 10
+        },
+        {
+          "name": "index",
+          "first_ms": 37.760899984277785,
+          "median_ms": 11.91219998872839,
+          "buffers": 296.0,
+          "reads": 0.0,
+          "rows": 680,
+          "repeats": 10
+        },
+        {
+          "name": "mv",
+          "first_ms": 22.705900017172098,
+          "median_ms": 4.145349987084046,
+          "buffers": 82.0,
+          "reads": 0.0,
+          "rows": 680,
+          "repeats": 10
+        }
+      ],
+      "mv_build_ms": 110.94019998563454,
+      "mv_refresh_ms": 321.7861999874003,
+      "mv_allocated_bytes": 589824
+    }
+  ]
+}

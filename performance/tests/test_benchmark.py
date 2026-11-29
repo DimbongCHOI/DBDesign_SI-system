@@ -291,6 +291,78 @@ def test_refresh_probe_commits_change_and_restore_and_verifies_both_rowsets(monk
     assert [item.kwargs["new_rating"] for item in cursor.execute.call_args_list] == [3, 4]
 
 
+def test_refresh_preflight_compiles_the_actual_package_without_invoking_it():
+    cursor = Mock()
+    oracle.check_refresh_call(cursor)
+    cursor.execute.assert_called_once_with(f"BEGIN IF FALSE THEN {oracle.REFRESH_CALL} END IF; END;")
+    assert oracle.REFRESH_SQL == f"BEGIN {oracle.REFRESH_CALL} END;"
+    assert oracle.REFRESH_CALL.startswith("SYS.DBMS_SNAPSHOT.REFRESH(")
+
+
+@pytest.mark.parametrize("location", ["line 1, column 21", "줄 1, 열21"])
+def test_oracle_operation_error_keeps_safe_location_and_suberrors(location):
+    secret = "employee=real-name password=secret-value user@private-host:1521 token=private-token"
+    message = (
+        f"ORA-06550: {location}:\nPLS-00201: 'SYS.DBMS_MVIEW' must be declared ({secret})\n"
+        f"ORA-01031: insufficient privileges ({secret})"
+    )
+    error = oracle.oracledb.DatabaseError(SimpleNamespace(full_code="ORA-06550", message=message))
+    with pytest.raises(oracle.OracleOperationError) as exc:
+        with oracle.oracle_operation("MV", "갱신 사전 점검"):
+            raise error
+    assert exc.value.__suppress_context__
+    diagnostic = exc.value.diagnostic
+    assert diagnostic["stage"] == "MV" and diagnostic["operation"] == "갱신 사전 점검"
+    assert diagnostic["details"][0]["line"] == 1 and diagnostic["details"][0]["column"] == 21
+    assert "SYS.DBMS_MVIEW" in str(exc.value) and "PLS-00201" in str(exc.value)
+    assert [item["code"] for item in diagnostic["details"]] == ["ORA-06550", "PLS-00201", "ORA-01031"]
+    serialized = str(exc.value) + str(diagnostic)
+    assert all(value not in serialized for value in ("real-name", "secret-value", "private-host", "private-token"))
+
+
+def test_refresh_probe_retains_first_error_and_separately_records_failed_mv_restoration(monkeypatch):
+    connection = MagicMock()
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.rowcount = 1
+    before = [(1, "E2025001", "가상", "PM", Decimal(4))]
+    after = [(1, "E2025001", "가상", "PM", Decimal(3))]
+    monkeypatch.setattr(oracle, "fetch", Mock(return_value=[(12, 1, 4)]))
+    monkeypatch.setattr(oracle, "result_rows", Mock(side_effect=[after, before]))
+    first = SimpleNamespace(full_code="ORA-06550", message="ORA-06550: line 1, column 21:\nPLS-00201: missing")
+    second = SimpleNamespace(full_code="ORA-12008", message="ORA-12008: refresh failure")
+    refresh = Mock(side_effect=[oracle.oracledb.DatabaseError(first), oracle.oracledb.DatabaseError(second)])
+    monkeypatch.setattr(oracle, "timed", refresh)
+    record = {}
+    with pytest.raises(oracle.OracleOperationError, match="변경 평점으로 전체 갱신") as exc:
+        oracle.refresh_probe(connection, "mock baseline", "mock mv", BINDS, before, record)
+    assert exc.value.diagnostic["code"] == "ORA-06550"
+    assert record["restore_error"]["code"] == "ORA-12008"
+    assert record["restore_error"]["operation"] == "원복 후 전체 갱신"
+    assert record["probe_recovery"]["original"] == 4 and connection.commit.call_count == 2
+    assert not record.get("restored")
+
+
+def test_apply_checks_refresh_package_before_measuring_or_creating_objects(monkeypatch):
+    connection = MagicMock()
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.execute.side_effect = [
+        None, None, oracle.oracledb.DatabaseError(SimpleNamespace(
+            full_code="ORA-06550", message="ORA-06550: line 1, column 21:\nPLS-00201: missing",
+        )),
+    ]
+    monkeypatch.setattr(cli, "prepare", Mock(return_value={"round": {"confirmed": False}}))
+    monkeypatch.setattr(cli, "index_inventory", Mock(return_value=[]))
+    measure = Mock()
+    ddl = Mock()
+    monkeypatch.setattr(cli, "measure", measure)
+    monkeypatch.setattr(cli, "timed", ddl)
+    report = {"verified": False, "stages": {}, "comparisons": {}, "maintenance": {}}
+    with pytest.raises(oracle.OracleOperationError, match="갱신 호출 사전 컴파일"):
+        cli.benchmark(connection, BINDS, 10, True, report)
+    measure.assert_not_called()
+    ddl.assert_not_called()
+
+
 def test_abc_workflow_validates_runtime_plans_and_publishes_sanitized_json(monkeypatch):
     connection = MagicMock()
     environment = {
@@ -348,6 +420,7 @@ def test_isolated_oracle_baseline_returns_four_rows_per_employee():
     with oracle.connect_perf() as connection:
         environment = oracle.prepare(connection, round_id, need_clean=False)
         with connection.cursor() as cursor:
+            oracle.check_refresh_call(cursor)
             rows = oracle.result_rows(cursor, baseline_sql(), {"round_id": round_id, "employee_id": None})
         assert rows and len(rows) == 4 * environment["shape"]["employees"]
         assert all(len(row) == 15 for row in rows)
