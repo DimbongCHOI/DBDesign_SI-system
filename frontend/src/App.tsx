@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AssignmentsPage from "./assignments/AssignmentsPage";
+import DemoGuide, { type ConnectionState, type Role } from "./demo/DemoGuide";
+import { DemoSessionProvider } from "./demo/DemoSession";
 import EvaluationPage from "./evaluations/EvaluationPage";
 import PerformancePage from "./performance/PerformancePage";
 import StaffingPage from "./staffing/StaffingPage";
@@ -9,6 +11,12 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000
 
 const pages = {
   home: { path: "#/", title: "시스템 홈", group: "홈" },
+  demo: {
+    path: "#/demo",
+    title: "시연 가이드",
+    group: "홈",
+    description: "시연 준비 점검과 공식 데모 진행 순서",
+  },
   staffing: {
     path: "#/projects/staffing",
     title: "인력 충원 업무",
@@ -35,10 +43,9 @@ const pages = {
   },
 } as const;
 
-const workPages = [pages.staffing, pages.evaluations, pages.performance, pages.assignments];
-const menuGroups = [...new Set(workPages.map((item) => item.group))];
+const workPages = [pages.demo, pages.staffing, pages.evaluations, pages.performance, pages.assignments];
+const menuGroups = [...new Set(workPages.filter((item) => item !== pages.demo).map((item) => item.group))];
 type Page = (typeof pages)[keyof typeof pages];
-type ConnectionState = "checking" | "connected" | "unavailable" | "unknown";
 
 const statusLabels: Record<ConnectionState, string> = {
   checking: "확인 중",
@@ -54,6 +61,7 @@ function getCurrentPage(): Page {
 function useSystemStatus() {
   const [server, setServer] = useState<ConnectionState>("checking");
   const [database, setDatabase] = useState<ConnectionState>("checking");
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,7 +69,8 @@ function useSystemStatus() {
 
     async function checkStatus() {
       try {
-        const response = await fetch(API_BASE_URL + "/api/health", { signal });
+        const response = await fetch(API_BASE_URL + "/api/health", { signal, cache: "no-store" });
+        if (signal.aborted) return;
         if (!response.ok) {
           setServer("unavailable");
           setDatabase("unknown");
@@ -76,7 +85,8 @@ function useSystemStatus() {
       }
 
       try {
-        const response = await fetch(API_BASE_URL + "/api/health/database", { signal });
+        const response = await fetch(API_BASE_URL + "/api/health/database", { signal, cache: "no-store" });
+        if (signal.aborted) return;
         if (response.ok) {
           setDatabase("connected");
         } else {
@@ -89,9 +99,14 @@ function useSystemStatus() {
 
     void checkStatus();
     return () => controller.abort();
-  }, []);
+  }, [revision]);
 
-  return { server, database };
+  function refresh() {
+    setServer("checking");
+    setDatabase("checking");
+    setRevision((value) => value + 1);
+  }
+  return { server, database, refresh };
 }
 
 function Sidebar({ page }: { page: Page }) {
@@ -104,6 +119,9 @@ function Sidebar({ page }: { page: Page }) {
             홈
           </a>
         </li>
+        <li><a className="menu-home" href={pages.demo.path} aria-current={page === pages.demo ? "page" : undefined}>
+          {pages.demo.title}
+        </a></li>
         {menuGroups.map((group) => (
           <li key={group}>
             <div className="menu-group">{group}</div>
@@ -179,9 +197,12 @@ function HomePage({ server, database }: { server: ConnectionState; database: Con
   );
 }
 
-function App() {
+function Dashboard() {
   const [page, setPage] = useState(getCurrentPage);
-  const { server, database } = useSystemStatus();
+  const [verifiedRoles, setVerifiedRoles] = useState<Partial<Record<Role, boolean>>>({});
+  const { server, database, refresh } = useSystemStatus();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousPage = useRef(page);
 
   useEffect(() => {
     function updatePage() {
@@ -193,6 +214,8 @@ function App() {
 
   useEffect(() => {
     document.title = `${page.title} | ${SYSTEM_NAME}`;
+    if (previousPage.current !== page) heading.current?.focus();
+    previousPage.current = page;
   }, [page]);
 
   return (
@@ -207,17 +230,21 @@ function App() {
 
         <main className="workspace">
           <div className="page-header">
-            <h1>{page.title}</h1>
+            <h1 tabIndex={-1} ref={heading}>{page.title}</h1>
             <nav aria-label="현재 위치">
               <ol className="breadcrumbs">
                 <li><a href={pages.home.path}>홈</a></li>
-                {page !== pages.home && <li>{page.group}</li>}
+                {page.group !== "홈" && <li>{page.group}</li>}
                 <li aria-current="page">{page.title}</li>
               </ol>
             </nav>
           </div>
 
           {page === pages.home && <HomePage server={server} database={database} />}
+          {page === pages.demo && <DemoGuide server={server} database={database} refresh={refresh}
+            verifiedRoles={verifiedRoles} onVerify={(role, verified) => {
+              setVerifiedRoles((current) => ({ ...current, [role]: verified }));
+            }} />}
           {page === pages.staffing && <StaffingPage />}
           {page === pages.assignments && <AssignmentsPage />}
           {page === pages.evaluations && <EvaluationPage />}
@@ -228,4 +255,6 @@ function App() {
   );
 }
 
-export default App;
+export default function App() {
+  return <DemoSessionProvider><Dashboard /></DemoSessionProvider>;
+}

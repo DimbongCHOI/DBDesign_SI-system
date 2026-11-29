@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .assignments.router import router as assignment_router
 from .database import OracleCheckError, check_database
+from .demo import router as demo_router
 from .evaluations.router import router as evaluation_router
 from .staffing.router import router as staffing_router
 
@@ -24,6 +25,7 @@ app.add_middleware(
 app.include_router(staffing_router)
 app.include_router(evaluation_router)
 app.include_router(assignment_router)
+app.include_router(demo_router)
 
 
 @app.get("/api/health")

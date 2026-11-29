@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from . import service
 from .auth import authenticate
@@ -13,9 +13,11 @@ Authenticated = Annotated[Actor, Depends(authenticate)]
 
 
 @router.get("/staffing/session")
-def session(actor: Authenticated) -> Actor:
+def session(actor: Authenticated, response: Response) -> Actor:
     with demo_cursor() as cursor:
-        return service.require_actor(Repository(cursor), actor)
+        verified_actor = service.require_actor(Repository(cursor), actor)
+    response.headers["Cache-Control"] = "no-store"
+    return verified_actor
 
 
 @router.get("/projects/active")
@@ -43,11 +45,13 @@ def requests(actor: Authenticated, status: Status | None = None) -> list[Request
 
 
 @router.get("/staffing-requests/{request_id}")
-def detail(request_id: RequestId, actor: Authenticated) -> RequestDetail:
+def detail(request_id: RequestId, actor: Authenticated, response: Response) -> RequestDetail:
     with demo_cursor() as cursor:
         repo = Repository(cursor)
         service.require_actor(repo, actor)
-        return service.get_request(repo, request_id, actor)
+        request = service.get_request(repo, request_id, actor)
+    response.headers["Cache-Control"] = "no-store"
+    return request
 
 
 @router.post("/staffing-requests")

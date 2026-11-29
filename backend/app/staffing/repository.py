@@ -204,6 +204,16 @@ class Repository:
         """, employee_id=employee_id)
         return self.cursor.fetchall()
 
+    def skilled_developer_count(self) -> int:
+        self.cursor.execute("""
+            SELECT COUNT(*)
+            FROM DBPROJECT_DEMO.개발자 d
+            JOIN DBPROJECT_DEMO.직원 e ON e.직원번호 = d.직원번호
+            WHERE e.재직상태 = '재직'
+              AND EXISTS (SELECT 1 FROM DBPROJECT_DEMO.보유기술 s WHERE s.직원번호 = d.직원번호)
+        """)
+        return self.cursor.fetchone()[0]
+
     def workloads(self, start: datetime, end: datetime, employee_id: str | None):
         self.cursor.execute("""
             SELECT a.직원번호, a.투입시작일, a.투입종료일, a.투입률

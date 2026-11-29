@@ -7,6 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.database import OracleCheckError, get_connection
+from app import demo as demo_module
+from app.evaluations.schemas import EVALUATION_TYPES, EvaluationRound, Weight
 from app.main import app
 from app.staffing import router, session
 from app.staffing.recommendation import peak_workload
@@ -116,6 +118,63 @@ def test_project_and_request_reads_scope_pm_and_release_resources(demo):
     demo.repo.request.assert_called_once_with(REQUEST_ID, PM)
     demo.conn.commit.assert_not_called()
     assert demo.conn.__exit__.call_count == 4
+
+
+def test_demo_readiness_requires_authentication_and_verified_demo_schema(demo):
+    path = "/api/demo/readiness"
+    assert client.get(path).status_code == 401
+    demo.connect.assert_not_called()
+    demo.cursor.fetchone.return_value = ("DBPROJECT", "DBPROJECT", None)
+    assert client.get(path, headers=demo.manager).status_code == 503
+    assert demo.cursor.execute.call_count == 1
+    demo.conn.commit.assert_not_called()
+
+
+def test_demo_readiness_rejects_inactive_actor(demo, monkeypatch):
+    monkeypatch.setattr(demo_module, "Repository", Mock(return_value=demo.repo))
+    demo.repo.actor_is_active.return_value = False
+    assert client.get("/api/demo/readiness", headers=demo.manager).status_code == 403
+    demo.repo.projects.assert_not_called()
+    demo.conn.commit.assert_not_called()
+
+
+def test_demo_readiness_scopes_projects_and_protects_evaluation_data(demo, monkeypatch):
+    monkeypatch.setenv("DEMO_ALLOW_WRITES", "false")
+    monkeypatch.setattr(demo_module, "Repository", Mock(return_value=demo.repo))
+    demo.repo.projects.side_effect = [[object()], []]
+    demo.repo.jobs.return_value = [object()]
+    demo.repo.skilled_developer_count.return_value = 12
+    evaluations = Mock()
+    evaluations.rounds.return_value = [
+        EvaluationRound(round_id=index, year=2026, half="상반기", confirmed=False)
+        for index in range(1, 4)
+    ]
+    evaluations.weights.side_effect = [
+        [Weight(evaluation_type=kind, weight=value) for kind, value in zip(EVALUATION_TYPES, weights, strict=True)]
+        for weights in ((0, 50, 30, 20), (40, 30, 30, None), (40, 30, 20, 0))
+    ]
+    evaluation_repo = Mock(return_value=evaluations)
+    monkeypatch.setattr(demo_module, "EvaluationRepository", evaluation_repo)
+
+    path = "/api/demo/readiness"
+    pm = client.get(path, headers=demo.pm)
+    assert pm.status_code == 200 and pm.headers["cache-control"] == "no-store"
+    assert pm.json() == {
+        "role": "pm", "active_projects": 1, "jobs": 1, "skilled_developers": None, "evaluation": None,
+    }
+    evaluation_repo.assert_not_called()
+    demo.repo.skilled_developer_count.assert_not_called()
+    demo.repo.projects.assert_called_once_with(PM)
+
+    manager = client.get(path, headers=demo.manager)
+    assert manager.status_code == 200 and manager.headers["cache-control"] == "no-store"
+    assert manager.json() == {
+        "role": "manager", "active_projects": 0, "jobs": 1, "skilled_developers": 12,
+        "evaluation": {"rounds": 3, "weighted_rounds": 1},
+    }
+    demo.repo.projects.assert_called_with(None)
+    demo.conn.commit.assert_not_called()
+    assert demo.conn.__exit__.call_count == demo.cursor.__exit__.call_count == 2
 
 
 def test_pm_cannot_read_another_pms_request(demo):
@@ -249,6 +308,38 @@ def test_assignment_reads_partial_and_completed_oracle_state_and_rejects_duplica
     assert demo.repo.assign.call_count == 2
     assert demo.conn.commit.call_count == 2
     assert demo.conn.rollback.call_count == 2
+
+
+def test_demo_staffing_workflow_from_role_login_to_completion(demo):
+    expect_partial = detail("충원중", DEVELOPER)
+    expect_complete = detail("충원완료", DEVELOPER, SECOND)
+    open_approval = detail("충원중")
+    demo.repo.request.side_effect = [
+        detail(), detail(), open_approval, open_approval, open_approval, expect_partial,
+        expect_partial, expect_partial, expect_complete, expect_complete, expect_complete,
+    ]
+    request_path = f"{BASE}/{REQUEST_ID}"
+
+    assert client.get("/api/staffing/session", headers=demo.pm).json() == {"role": "pm", "employee_id": PM}
+    request = client.post(BASE, headers=demo.pm, json=CREATE)
+    assert request.status_code == 200 and request.json()["status"] == "요청"
+    assert client.get("/api/staffing/session", headers=demo.manager).json() == {"role": "manager", "employee_id": MANAGER}
+    assert client.post(request_path + "/approve", json=APPROVE).status_code == 401
+    assert client.post(request_path + "/approve", headers=demo.pm, json=APPROVE).status_code == 403
+    approved = client.post(request_path + "/approve", headers=demo.manager, json=APPROVE).json()
+    assert (approved["approval_note"], approved["approved_count"], approved["approved_rate"]) == ("일부 승인", 2, 20)
+    candidates = client.get(request_path + "/candidates", headers=demo.manager).json()
+    assert [candidate["employee_id"] for candidate in candidates] == [DEVELOPER, SECOND]
+    first = client.post(request_path + "/assign", headers=demo.manager, json=ASSIGN).json()
+    assert (first["status"], first["assigned_count"]) == ("충원중", 1)
+    assert client.post(request_path + "/assign", headers=demo.manager, json=ASSIGN).status_code == 409
+    second = client.post(request_path + "/assign", headers=demo.manager, json={**ASSIGN, "employee_id": SECOND}).json()
+    assert (second["status"], second["assigned_count"]) == ("충원완료", 2)
+    assert client.get(request_path + "/candidates", headers=demo.manager).status_code == 409
+    historical = client.post(request_path + "/approve", headers=demo.manager, json=APPROVE).json()
+    assert historical == second
+    demo.repo.approve.assert_called_once()
+    assert demo.repo.assign.call_count == 2
 
 
 def test_assignment_rechecks_availability_and_period_before_insert(demo):

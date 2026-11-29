@@ -1,49 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { usePerformanceReport, type Run } from "./report";
 
-const stages = ["baseline", "index", "mv"] as const;
 const labels = { baseline: "Baseline", index: "Index", mv: "Materialized View" };
-
-type Stage = {
-  name: typeof stages[number]; first_ms: number; median_ms: number;
-  buffers: number | null; reads: number | null; rows: number; repeats: number;
-};
-type Run = {
-  created_at: string; oracle_version: string; scope: string; index_used: boolean | null;
-  round: { id: number; year: number; half: string };
-  shape: { employees: number; rounds: number; evaluations: number; items: number;
-    round_evaluations: number; round_items: number };
-  index_name: string; mv_name: string; stages: Stage[];
-  mv_build_ms: number; mv_refresh_ms: number; mv_allocated_bytes: number | null;
-};
-type Report = { schema_version: 1; verified: true; runs: Run[] };
-type LoadState = { status: "loading" | "empty" | "error" } | { status: "ready"; report: Report };
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-const isMetric = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
-const isOptionalMetric = (value: unknown) => value === null || isMetric(value);
-
-function isRun(value: unknown): value is Run {
-  if (!isObject(value) || !isObject(value.round) || !isObject(value.shape) || !Array.isArray(value.stages)) return false;
-  const round = value.round;
-  const shape = value.shape;
-  return typeof value.created_at === "string" && typeof value.oracle_version === "string"
-    && typeof value.scope === "string" && typeof value.index_name === "string" && typeof value.mv_name === "string"
-    && (value.index_used === null || typeof value.index_used === "boolean")
-    && typeof round.id === "number" && typeof round.year === "number" && typeof round.half === "string"
-    && ["employees", "rounds", "evaluations", "items", "round_evaluations", "round_items"].every((key) => isMetric(shape[key]))
-    && isMetric(value.mv_build_ms) && isMetric(value.mv_refresh_ms) && isOptionalMetric(value.mv_allocated_bytes)
-    && value.stages.length === stages.length && value.stages.every((stage, index) =>
-      isObject(stage) && stage.name === stages[index] && isMetric(stage.first_ms) && isMetric(stage.median_ms)
-        && isOptionalMetric(stage.buffers) && isOptionalMetric(stage.reads)
-        && isMetric(stage.rows) && isMetric(stage.repeats) && stage.repeats >= 10);
-}
-
-function verifiedReport(value: unknown): value is Report {
-  return isObject(value) && value.schema_version === 1 && value.verified === true
-    && Array.isArray(value.runs) && value.runs.every(isRun);
-}
 
 const countFormat = new Intl.NumberFormat("ko-KR");
 const timeFormat = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
@@ -112,31 +70,8 @@ function Comparison({ run }: { run: Run }) {
 }
 
 export default function PerformancePage() {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
+  const state = usePerformanceReport();
   const [selected, setSelected] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      try {
-        const response = await fetch(import.meta.env.BASE_URL + "performance-results.json", {
-          signal: controller.signal, cache: "no-cache",
-        });
-        if (response.status === 404 || (response.ok && response.headers.get("Content-Type")?.includes("text/html"))) {
-          setState({ status: "empty" });
-          return;
-        }
-        if (!response.ok) throw new Error("Report request failed");
-        const data: unknown = await response.json();
-        if (!verifiedReport(data)) throw new Error("Report validation failed");
-        setState(data.runs.length === 0 ? { status: "empty" } : { status: "ready", report: data });
-      } catch {
-        if (!controller.signal.aborted) setState({ status: "error" });
-      }
-    }
-    void load();
-    return () => controller.abort();
-  }, []);
 
   if (state.status !== "ready") {
     const message = state.status === "loading" ? "실험 결과를 불러오는 중입니다." :

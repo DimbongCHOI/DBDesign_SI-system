@@ -1,4 +1,5 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { DemoAccess } from "../demo/DemoSession";
 import { api, ApiError } from "../staffing/api";
 import { DetailPanel, RoundStatus, ScoresPanel, WeightsPanel } from "./EvaluationResults";
 import type { EmployeeScore, EvaluationRound, RoundScores, RoundWeights, ScoreDetail } from "./types";
@@ -14,8 +15,8 @@ function ErrorMessage({ error }: { error: unknown }) {
   </p>;
 }
 
-function EvaluationWorkspace({ token, rounds, onLogout }: {
-  token: string; rounds: EvaluationRound[]; onLogout: () => void;
+function EvaluationWorkspace({ token, rounds }: {
+  token: string; rounds: EvaluationRound[];
 }) {
   const [year, setYear] = useState(rounds[0]?.year ?? 0);
   const [roundId, setRoundId] = useState(rounds[0]?.round_id ?? 0);
@@ -75,10 +76,6 @@ function EvaluationWorkspace({ token, rounds, onLogout }: {
 
   return (
     <>
-      <div className="staffing-toolbar">
-        <strong>경영관리직원</strong>
-        <button type="button" className="secondary-button" onClick={onLogout}>로그아웃</button>
-      </div>
       <section className="panel search-panel" aria-labelledby="evaluation-search">
         <h2 id="evaluation-search">검색 조건</h2>
         {rounds.length === 0 ? <p className="panel-message" role="status">등록된 평가회차가 없습니다.</p> :
@@ -113,40 +110,32 @@ function EvaluationWorkspace({ token, rounds, onLogout }: {
   );
 }
 
-export default function EvaluationPage() {
-  const [session, setSession] = useState<{ token: string; rounds: EvaluationRound[] } | null>(null);
-  const [loading, setLoading] = useState(false);
+function EvaluationLookup({ token }: { token: string }) {
+  const [rounds, setRounds] = useState<EvaluationRound[] | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const pending = useRef(false);
+  const [revision, setRevision] = useState(0);
 
-  async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending.current) return;
-    const form = event.currentTarget;
-    const token = String(new FormData(form).get("token") ?? "").trim();
-    pending.current = true;
-    setLoading(true);
-    setError(null);
-    try {
-      setSession({ token, rounds: await api<EvaluationRound[]>(roundsPath, token) });
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      form.reset();
-      pending.current = false;
-      setLoading(false);
-    }
-  }
+  useEffect(() => {
+    const controller = new AbortController();
+    api<EvaluationRound[]>(roundsPath, token, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setRounds(data); })
+      .catch((failure: unknown) => { if (!controller.signal.aborted) setError(failure); });
+    return () => controller.abort();
+  }, [revision, token]);
 
-  if (session) return <EvaluationWorkspace {...session} onLogout={() => setSession(null)} />;
-  return (
-    <section className="panel" aria-labelledby="evaluation-login">
-      <h2 id="evaluation-login">평가 관리 시연 로그인</h2>
-      <form className="search-form" onSubmit={login}>
-        <label>경영관리직원 시연 토큰 <input name="token" type="password" autoComplete="off" required disabled={loading} /></label>
-        <button type="submit" disabled={loading}>{loading ? "확인 중" : "로그인"}</button>
-      </form>
-      {error !== null && <ErrorMessage error={error} />}
-    </section>
-  );
+  if (error !== null) return <section className="panel">
+    <ErrorMessage error={error} />
+    <button type="button" className="secondary-button" onClick={() => {
+      setError(null);
+      setRevision((value) => value + 1);
+    }}>회차 다시 조회</button>
+  </section>;
+  if (!rounds) return <p className="panel-message" role="status">평가회차를 조회하는 중입니다.</p>;
+  return <EvaluationWorkspace token={token} rounds={rounds} />;
+}
+
+export default function EvaluationPage() {
+  return <DemoAccess title="평가 관리 시연 로그인" requiredRole="manager">
+    {({ token }) => <EvaluationLookup token={token} />}
+  </DemoAccess>;
 }

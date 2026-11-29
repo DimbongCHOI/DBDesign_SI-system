@@ -13,7 +13,7 @@
 1. 인력 충원 요청 → 경영진 승인 → 인력 추천 → 배정 → 자동 충원완료
 2. 평가회차별 종합점수 산정 (URQ010) 및 인덱스·Materialized View 성능 비교
 
-충원 업무와 평가회차별 종합점수 조회를 구현했다. 두 기능은 시연 전용 스키마와 역할별 토큰을 사용한다. 인덱스·Materialized View 측정은 Phase 4에서 진행한다. [시연 DB 준비](docs/DEMO_DATABASE_SETUP.md) · [충원 API](docs/PHASE2_API_SPEC.md) · [평가 API와 산식](docs/PHASE3_EVALUATION_SPEC.md)
+React의 **시연 가이드**에서 역할별 준비 상태를 점검하고 두 데모와 성능 비교 화면으로 이동한다. 충원과 평가는 전용 스키마와 역할별 토큰을 사용한다. 성능 화면은 격리 성능 스키마에서 측정하고 검증한 결과가 게시되면 비교표를 표시한다. [발표용 시연 절차](docs/PHASE5_FINAL_DEMO.md) · [시연 DB 준비](docs/DEMO_DATABASE_SETUP.md) · [충원 API](docs/PHASE2_API_SPEC.md) · [평가 API와 산식](docs/PHASE3_EVALUATION_SPEC.md)
 
 ## 빠른 시작 (Windows PowerShell)
 

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, ApiError, dateOnly, statuses, type Actor, type Candidate, type Detail,
+import { useEffect, useRef, useState } from "react";
+import { DemoAccess, type DemoIdentity } from "../demo/DemoSession";
+import { api, ApiError, dateOnly, statuses, type Candidate, type Detail,
   type Job, type Project, type StaffingRequest, type Status } from "./api";
+import Fulfillment from "./Fulfillment";
 import { ApprovalForm, AssignmentForm, CreateForm } from "./StaffingForms";
 
 function ErrorMessage({ error }: { error: unknown }) {
@@ -16,14 +18,14 @@ function RequestDetail({ detail }: { detail: Detail }) {
   return (
     <>
       <dl className="details staffing-details">
-        <dt>요청번호 / 상태</dt><dd>{detail.request_id} / <strong>{detail.status}</strong></dd>
+        <dt>요청번호</dt><dd>{detail.request_id}</dd>
         <dt>프로젝트 / 직무</dt><dd>{detail.project_name} ({detail.project_id}) / {detail.job_name}</dd>
         <dt>요청자 / 일시</dt><dd>{detail.requester_name} ({detail.requester_id}) / {detail.requested_at.replace("T", " ")}</dd>
         <dt>요청 조건</dt><dd>{detail.requested_count}명 · {detail.requested_rate}% · {dateOnly(detail.start_date)} ~ {dateOnly(detail.end_date)}</dd>
         <dt>요청 사유</dt><dd>{detail.reason || "—"}</dd>
         <dt>승인 내역</dt><dd>{detail.approved_count === null ? "—" : `${detail.approved_count}명 · ${detail.approved_rate}% · ${detail.approval_note || ""}`}</dd>
         <dt>처리자 / 일시</dt><dd>{detail.approver_id ? `${detail.approver_name} (${detail.approver_id}) / ${detail.approved_at?.replace("T", " ")}` : "—"}</dd>
-        <dt>배정 현황</dt><dd><strong>{detail.assigned_count} / {detail.approved_count ?? "—"}명</strong></dd>
+        <dt>상태 및 배정 현황</dt><dd><Fulfillment {...detail} /></dd>
       </dl>
       {detail.assignments.length === 0 ? <p className="panel-message">등록된 배정이 없습니다.</p> :
         <div className="table-scroll" tabIndex={0} role="region" aria-label="배정 내역">
@@ -39,7 +41,7 @@ function RequestDetail({ detail }: { detail: Detail }) {
   );
 }
 
-function Workspace({ actor, token, onLogout }: { actor: Actor; token: string; onLogout: () => void }) {
+function Workspace({ actor, token }: DemoIdentity) {
   const [filter, setFilter] = useState<Status | "">("");
   const [rows, setRows] = useState<StaffingRequest[] | null>(null);
   const [revision, setRevision] = useState(0);
@@ -115,10 +117,6 @@ function Workspace({ actor, token, onLogout }: { actor: Actor; token: string; on
 
   return (
     <>
-      <div className="staffing-toolbar">
-        <strong>{actor.role === "pm" ? "프로젝트 PM" : "경영관리직원"} · {actor.employee_id}</strong>
-        <button type="button" className="secondary-button" onClick={onLogout}>로그아웃</button>
-      </div>
       <section className="panel" aria-labelledby="staffing-list">
         <h2 id="staffing-list">인력 충원 요청 목록</h2>
         <div className="staffing-toolbar staffing-filters">
@@ -191,35 +189,5 @@ function Workspace({ actor, token, onLogout }: { actor: Actor; token: string; on
 }
 
 export default function StaffingPage() {
-  const [session, setSession] = useState<{ actor: Actor; token: string } | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const token = String(new FormData(form).get("token") ?? "").trim();
-    setError(null);
-    setBusy(true);
-    try {
-      setSession({ actor: await api<Actor>("/staffing/session", token), token });
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      form.reset();
-      setBusy(false);
-    }
-  }
-
-  if (session) return <Workspace {...session} onLogout={() => setSession(null)} />;
-  return (
-    <section className="panel" aria-labelledby="demo-login">
-      <h2 id="demo-login">충원 업무 시연 로그인</h2>
-      <form className="search-form" onSubmit={login}>
-        <label>시연 토큰 <input name="token" type="password" autoComplete="off" required disabled={busy} /></label>
-        <button type="submit" disabled={busy}>{busy ? "확인 중" : "로그인"}</button>
-      </form>
-      {error !== null && <ErrorMessage error={error} />}
-    </section>
-  );
+  return <DemoAccess title="충원 업무 시연 로그인">{(identity) => <Workspace {...identity} />}</DemoAccess>;
 }

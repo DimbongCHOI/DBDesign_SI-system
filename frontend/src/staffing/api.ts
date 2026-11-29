@@ -45,7 +45,7 @@ export async function api<T>(path: string, token: string, options: RequestInit =
   const headers = new Headers(options.headers);
   headers.set("Authorization", `Bearer ${token}`);
   if (options.body) headers.set("Content-Type", "application/json");
-  const response = await fetch(BASE_URL + "/api" + path, { ...options, headers });
+  const response = await fetch(BASE_URL + "/api" + path, { ...options, headers, cache: "no-store" });
   if (!response.ok) {
     const body: { detail?: unknown } = await response.json().catch(() => ({}));
     const fallback = response.status === 422 ? "입력값과 기간을 확인해 주세요." : "요청을 처리하지 못했습니다.";

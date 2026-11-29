@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, ApiError, type Actor } from "../staffing/api";
+import { DemoAccess } from "../demo/DemoSession";
+import { api, ApiError } from "../staffing/api";
 
 type AssignmentRow = {
   assignment_id: number;
@@ -66,7 +67,7 @@ function ResultTable({ result }: { result: AssignmentResult }) {
   );
 }
 
-function Lookup({ actor, token, onLogout }: { actor: Actor; token: string; onLogout: () => void }) {
+function Lookup({ token }: { token: string }) {
   const [referenceDate, setReferenceDate] = useState(browserToday);
   const [projectName, setProjectName] = useState("");
   const [state, setState] = useState<SearchState>({ status: "idle" });
@@ -94,10 +95,6 @@ function Lookup({ actor, token, onLogout }: { actor: Actor; token: string; onLog
   const loading = state.status === "loading";
   return (
     <>
-      <div className="staffing-toolbar">
-        <strong>경영관리직원 · {actor.employee_id}</strong>
-        <button type="button" className="secondary-button" onClick={onLogout}>로그아웃</button>
-      </div>
       <section className="panel search-panel" aria-labelledby="assignment-search-heading">
         <h2 id="assignment-search-heading">검색 조건</h2>
         <form className="search-form" onSubmit={lookup}>
@@ -128,38 +125,7 @@ function Lookup({ actor, token, onLogout }: { actor: Actor; token: string; onLog
 }
 
 export default function AssignmentsPage() {
-  const [session, setSession] = useState<{ actor: Actor; token: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    const form = event.currentTarget;
-    const token = String(new FormData(form).get("token") ?? "").trim();
-    setBusy(true);
-    setError(null);
-    try {
-      const actor = await api<Actor>("/staffing/session", token);
-      if (actor.role !== "manager") throw new ApiError(403, "경영관리직원만 투입 현황을 조회할 수 있습니다.");
-      setSession({ actor, token });
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      form.reset();
-      setBusy(false);
-    }
-  }
-
-  if (session) return <Lookup {...session} onLogout={() => setSession(null)} />;
-  return (
-    <section className="panel" aria-labelledby="assignment-login-heading">
-      <h2 id="assignment-login-heading">투입 현황 시연 로그인</h2>
-      <form className="search-form" onSubmit={login}>
-        <label>경영관리직원 시연 토큰 <input type="password" name="token" autoComplete="off" required disabled={busy} /></label>
-        <button type="submit" disabled={busy}>{busy ? "확인 중" : "로그인"}</button>
-      </form>
-      {error !== null && <ErrorMessage error={error} />}
-    </section>
-  );
+  return <DemoAccess title="투입 현황 시연 로그인" requiredRole="manager">
+    {({ token }) => <Lookup token={token} />}
+  </DemoAccess>;
 }

@@ -430,6 +430,68 @@ h1 {
   border-bottom: 0;
 }
 
+.demo-checks dd,
+.fulfillment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+}
+
+.status-label {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  background: white;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.status-ok { color: #246342; }
+.status-check { color: #7b500e; }
+.status-failed { color: #a12e2e; }
+.status-pending { color: #536171; }
+
+.demo-checks dd > span { overflow-wrap: anywhere; }
+
+.demo-checks ~ button,
+.panel:has(> #demo-work-checks) > button {
+  margin: 8px 12px;
+}
+
+.panel:has(> :is(#demo-work-checks, #demo-request, #demo-performance)) > :is(p, a, .search-form) {
+  margin: 8px 12px;
+}
+
+.panel:has(> #demo-performance) > a { display: inline-block; }
+
+.demo-steps {
+  margin: 0;
+  padding: 4px 12px 4px 32px;
+}
+
+.demo-steps li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.demo-steps li:last-child { border-bottom: 0; }
+.demo-steps a { margin-left: 4px; white-space: nowrap; }
+
+.demo-request-result {
+  margin: 8px 12px 12px;
+  padding: 8px;
+  border: 1px solid var(--border);
+}
+
+.demo-request-result .fulfillment { margin-top: 4px; }
+
+.fulfillment progress {
+  width: 96px;
+  height: 12px;
+  accent-color: var(--navy);
+}
+
 .state-connected {
   color: #246342;
 }
