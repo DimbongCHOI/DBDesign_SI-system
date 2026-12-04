@@ -1,0 +1,99 @@
+SQL_ID  5s2vb61v0s25k, child number 0
+-------------------------------------
+/* phase4-6cdfc2829f6b4d56a48dbf6f53d6f15c-rewrite-optimized */ -- 
+Phase 4 baseline. Bind :round_id (NUMBER) and :employee_id (VARCHAR2 or 
+NULL). -- Output is four ordered breakdown rows per employee; every 
+score is an Oracle NUMBER. WITH selected_round AS (     SELECT 회차번호 AS 
+round_id FROM DBPROJECT_PERF_REWRITE.평가회차 WHERE 회차번호 = :round_id ), 
+roster AS (     SELECT 직원번호 AS employee_id, 직원명 AS employee_name     
+FROM DBPROJECT_PERF_REWRITE.직원     WHERE 직원번호 = :employee_id ), 
+evaluation_types AS (     SELECT 'PM' AS evaluation_type, 1 AS 
+type_order FROM DUAL     UNION ALL SELECT '고객', 2 FROM DUAL     UNION 
+ALL SELECT '동료', 3 FROM DUAL     UNION ALL SELECT '자기', 4 FROM DUAL ), 
+evaluation_scores AS (     -- The result PK allows at most one row per 
+item in a given evaluation.     SELECT p.평가번호, p.회차번호 AS round_id, 
+p.피평가자직원번호 AS employee_id,            p.평가유형 AS evaluation_type, 
+AVG(i.평점
+ 
+Plan hash value: 1561639383
+ 
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Id  | Operation                                        | Name                   | Starts | E-Rows | A-Rows |   A-Time   | Buffers |  OMem |  1Mem | Used-Mem |
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT                                 |                        |      1 |        |      4 |00:00:00.01 |      43 |       |       |          |
+|   1 |  SORT ORDER BY                                   |                        |      1 |      5 |      4 |00:00:00.01 |      43 |  2048 |  2048 | 2048  (0)|
+|   2 |   VIEW                                           |                        |      1 |      5 |      4 |00:00:00.01 |      43 |       |       |          |
+|   3 |    WINDOW BUFFER                                 |                        |      1 |      5 |      4 |00:00:00.01 |      43 |  2048 |  2048 | 2048  (0)|
+|   4 |     VIEW                                         |                        |      1 |      5 |      4 |00:00:00.01 |      43 |       |       |          |
+|   5 |      WINDOW BUFFER                               |                        |      1 |      5 |      4 |00:00:00.01 |      43 |  2048 |  2048 | 2048  (0)|
+|*  6 |       HASH JOIN OUTER                            |                        |      1 |      5 |      4 |00:00:00.01 |      43 |   858K|   858K|  791K (0)|
+|*  7 |        HASH JOIN OUTER                           |                        |      1 |      4 |      4 |00:00:00.01 |      41 |   929K|   929K|  661K (0)|
+|   8 |         NESTED LOOPS                             |                        |      1 |      4 |      4 |00:00:00.01 |       4 |       |       |          |
+|   9 |          NESTED LOOPS                            |                        |      1 |      1 |      1 |00:00:00.01 |       4 |       |       |          |
+|  10 |           TABLE ACCESS BY INDEX ROWID            | 직원                   |      1 |      1 |      1 |00:00:00.01 |       3 |       |       |          |
+|* 11 |            INDEX UNIQUE SCAN                     | PK_직원                |      1 |      1 |      1 |00:00:00.01 |       2 |       |       |          |
+|* 12 |           INDEX UNIQUE SCAN                      | PK_평가회차            |      1 |      1 |      1 |00:00:00.01 |       1 |       |       |          |
+|  13 |          VIEW                                    |                        |      1 |      4 |      4 |00:00:00.01 |       0 |       |       |          |
+|  14 |           UNION-ALL                              |                        |      1 |      4 |      4 |00:00:00.01 |       0 |       |       |          |
+|  15 |            FAST DUAL                             |                        |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  16 |            FAST DUAL                             |                        |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  17 |            FAST DUAL                             |                        |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  18 |            FAST DUAL                             |                        |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  19 |         VIEW                                     |                        |      1 |      2 |      3 |00:00:00.01 |      37 |       |       |          |
+|  20 |          HASH GROUP BY                           |                        |      1 |      2 |      3 |00:00:00.01 |      37 |   960K|   960K|          |
+|  21 |           VIEW                                   |                        |      1 |     12 |     12 |00:00:00.01 |      37 |       |       |          |
+|  22 |            HASH GROUP BY                         |                        |      1 |     12 |     12 |00:00:00.01 |      37 |   988K|   988K|          |
+|* 23 |             FILTER                               |                        |      1 |        |     24 |00:00:00.01 |      37 |       |       |          |
+|  24 |              NESTED LOOPS OUTER                  |                        |      1 |     15 |     24 |00:00:00.01 |      37 |       |       |          |
+|  25 |               TABLE ACCESS BY INDEX ROWID BATCHED| 프로젝트평가           |      1 |      7 |     12 |00:00:00.01 |       7 |       |       |          |
+|* 26 |                INDEX RANGE SCAN                  | PERF_EVAL_ROUND_EMP_IX |      1 |      7 |     12 |00:00:00.01 |       3 |       |       |          |
+|  27 |               TABLE ACCESS BY INDEX ROWID BATCHED| 평가항목결과           |     12 |      2 |     24 |00:00:00.01 |      30 |       |       |          |
+|* 28 |                INDEX RANGE SCAN                  | PK_평가항목결과        |     12 |      2 |     24 |00:00:00.01 |      26 |       |       |          |
+|  29 |        TABLE ACCESS BY INDEX ROWID BATCHED       | 평가유형가중치         |      1 |      4 |      4 |00:00:00.01 |       2 |       |       |          |
+|* 30 |         INDEX RANGE SCAN                         | PK_평가유형가중치      |      1 |      4 |      4 |00:00:00.01 |       1 |       |       |          |
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$4E33BF0A
+   2 - SEL$C70E7E7A / "TOTALS"@"SEL$18"
+   3 - SEL$C70E7E7A
+   4 - SEL$A06F2FC2 / "WITH_EXTERNAL"@"SEL$16"
+   5 - SEL$A06F2FC2
+  10 - SEL$A06F2FC2 / "직원"@"SEL$7"
+  11 - SEL$A06F2FC2 / "직원"@"SEL$7"
+  12 - SEL$A06F2FC2 / "평가회차"@"SEL$6"
+  13 - SET$1        / "T"@"SEL$2"
+  14 - SET$1       
+  15 - SEL$8        / "DUAL"@"SEL$8"
+  16 - SEL$9        / "DUAL"@"SEL$9"
+  17 - SEL$10       / "DUAL"@"SEL$10"
+  18 - SEL$11       / "DUAL"@"SEL$11"
+  19 - SEL$13       / "S"@"SEL$3"
+  20 - SEL$13      
+  21 - SEL$33AE2BA7 / "EVALUATION_SCORES"@"SEL$13"
+  22 - SEL$33AE2BA7
+  25 - SEL$33AE2BA7 / "P"@"SEL$5"
+  26 - SEL$33AE2BA7 / "P"@"SEL$5"
+  27 - SEL$33AE2BA7 / "I"@"SEL$5"
+  28 - SEL$33AE2BA7 / "I"@"SEL$5"
+  29 - SEL$A06F2FC2 / "W"@"SEL$4"
+  30 - SEL$A06F2FC2 / "W"@"SEL$4"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   6 - access("W"."회차번호"="회차번호" AND "W"."평가유형"="T"."EVALUATION_TYPE")
+   7 - access("S"."ROUND_ID"="회차번호" AND "S"."EMPLOYEE_ID"="직원번호" AND "S"."EVALUATION_TYPE"="T"."EVALUATION_TYPE")
+  11 - access("직원번호"=:EMPLOYEE_ID)
+  12 - access("회차번호"=:ROUND_ID)
+  23 - filter((:EMPLOYEE_ID=:EMPLOYEE_ID AND :ROUND_ID=:ROUND_ID))
+  26 - access("P"."회차번호"=:ROUND_ID AND "P"."피평가자직원번호"=:EMPLOYEE_ID)
+  28 - access("I"."평가번호"="P"."평가번호")
+  30 - access("W"."회차번호"=:ROUND_ID)
+ 
+Note
+-----
+   - this is an adaptive plan
+ 

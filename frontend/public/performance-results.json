@@ -55,6 +55,114 @@
       "mv_build_ms": 110.94019998563454,
       "mv_refresh_ms": 321.7861999874003,
       "mv_allocated_bytes": 589824
+    },
+    {
+      "created_at": "2026-12-03T07:18:08.819522+00:00",
+      "oracle_version": "23.26.4.0.0",
+      "round": {
+        "id": 1001,
+        "year": 2027,
+        "half": "상반기",
+        "confirmed": false
+      },
+      "shape": {
+        "employees": 500,
+        "rounds": 30,
+        "evaluations": 100864,
+        "items": 201728,
+        "round_evaluations": 3584,
+        "round_items": 7168
+      },
+      "scope": "전체 직원",
+      "index_used": false,
+      "index_name": "PERF_EVAL_ROUND_EMP_IX",
+      "mv_name": "PERF_EVALUATION_AVG_MV",
+      "stages": [
+        {
+          "name": "baseline",
+          "first_ms": 106.85450001619756,
+          "median_ms": 87.54970005247742,
+          "buffers": 1793.0,
+          "reads": 0.0,
+          "rows": 2000,
+          "repeats": 10
+        },
+        {
+          "name": "index",
+          "first_ms": 116.64439993910491,
+          "median_ms": 91.42170002451167,
+          "buffers": 1793.0,
+          "reads": 0.0,
+          "rows": 2000,
+          "repeats": 10
+        },
+        {
+          "name": "mv",
+          "first_ms": 39.01990002486855,
+          "median_ms": 18.80255003925413,
+          "buffers": 538.0,
+          "reads": 0.0,
+          "rows": 2000,
+          "repeats": 10
+        }
+      ],
+      "mv_build_ms": 451.9980000331998,
+      "mv_refresh_ms": 888.0045999540016,
+      "mv_allocated_bytes": 5242880
+    },
+    {
+      "created_at": "2026-12-03T07:19:31.572845+00:00",
+      "oracle_version": "23.26.4.0.0",
+      "round": {
+        "id": 1001,
+        "year": 2027,
+        "half": "상반기",
+        "confirmed": false
+      },
+      "shape": {
+        "employees": 500,
+        "rounds": 30,
+        "evaluations": 100864,
+        "items": 201728,
+        "round_evaluations": 3584,
+        "round_items": 7168
+      },
+      "scope": "직원 상세",
+      "index_used": false,
+      "index_name": "PERF_EVAL_ROUND_EMP_IX",
+      "mv_name": "PERF_EVALUATION_AVG_MV",
+      "stages": [
+        {
+          "name": "baseline",
+          "first_ms": 62.788400100544095,
+          "median_ms": 28.919550008140504,
+          "buffers": 738.0,
+          "reads": 0.0,
+          "rows": 4,
+          "repeats": 10
+        },
+        {
+          "name": "index",
+          "first_ms": 82.89570000488311,
+          "median_ms": 28.2372499932535,
+          "buffers": 738.0,
+          "reads": 0.0,
+          "rows": 4,
+          "repeats": 10
+        },
+        {
+          "name": "mv",
+          "first_ms": 25.184499914757907,
+          "median_ms": 7.056050060782582,
+          "buffers": 526.0,
+          "reads": 0.0,
+          "rows": 4,
+          "repeats": 10
+        }
+      ],
+      "mv_build_ms": 278.8353000069037,
+      "mv_refresh_ms": 615.2340000262484,
+      "mv_allocated_bytes": 5242880
     }
   ]
 }

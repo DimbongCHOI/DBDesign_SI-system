@@ -1,12 +1,8 @@
 import { useState } from "react";
-import { usePerformanceReport, type Run } from "./report";
+import RewriteComparison from "./RewriteComparison";
+import { count, milliseconds, usePerformanceReport, type Run } from "./report";
 
 const labels = { baseline: "Baseline", index: "Index", mv: "Materialized View" };
-
-const countFormat = new Intl.NumberFormat("ko-KR");
-const timeFormat = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-const count = (value: number | null) => value === null ? "측정 불가" : countFormat.format(value);
-const milliseconds = (value: number) => timeFormat.format(value) + " ms";
 
 function Comparison({ run }: { run: Run }) {
   const max = Math.max(...run.stages.map((stage) => stage.median_ms));
@@ -71,29 +67,32 @@ function Comparison({ run }: { run: Run }) {
 
 export default function PerformancePage() {
   const state = usePerformanceReport();
-  const [selected, setSelected] = useState(0);
-
-  if (state.status !== "ready") {
-    const message = state.status === "loading" ? "실험 결과를 불러오는 중입니다." :
-      state.status === "empty" ? "아직 실험 결과가 없습니다" : "검증된 실험 결과를 불러올 수 없습니다.";
-    return <section className="panel"><h2>평가 쿼리 성능</h2><p className="panel-message" role="status">{message}</p></section>;
-  }
+  const [selected, setSelected] = useState("0");
+  const showRewrite = selected === "rewrite";
+  const runs = state.status === "ready" ? state.report.runs : [];
+  const message = state.status === "loading" ? "실험 결과를 불러오는 중입니다." :
+    state.status === "empty" ? "아직 실험 결과가 없습니다" : "검증된 실험 결과를 불러올 수 없습니다.";
 
   return (
     <>
-      {state.report.runs.length > 1 && <section className="panel">
+      <section className="panel">
         <h2>실험 선택</h2>
         <div className="search-form"><label>데이터 규모
-          <select className="performance-select" value={selected} onChange={(event) => setSelected(Number(event.target.value))}>
-            {state.report.runs.map((run, index) => (
+          <select className={showRewrite ? "performance-select rewrite-selected" : "performance-select"}
+            value={selected} onChange={(event) => setSelected(event.target.value)}>
+            {!runs.length && <option value="0">기존 성능 실험</option>}
+            {runs.map((run, index) => (
               <option key={index} value={index}>
                 평가 {count(run.shape.evaluations)}건 · 회차 {run.round.id} · {run.scope}
               </option>
             ))}
+            <option value="rewrite">대규모 SQL 재작성 및 인덱스 비교</option>
           </select>
         </label></div>
-      </section>}
-      <Comparison run={state.report.runs[selected]} />
+      </section>
+      {showRewrite ? <RewriteComparison /> : state.status === "ready" ?
+        <Comparison run={state.report.runs[Number(selected)]} /> :
+        <section className="panel"><h2>평가 쿼리 성능</h2><p className="panel-message" role="status">{message}</p></section>}
     </>
   );
 }

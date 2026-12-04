@@ -365,6 +365,19 @@ def test_failed_oracle_write_rolls_back_and_hides_raw_error(demo):
     demo.conn.__exit__.assert_called_once()
 
 
+def test_assignment_unique_index_conflict_rolls_back_and_hides_identifier(demo):
+    demo.repo.request.return_value = detail("충원중")
+    demo.repo.assign.side_effect = oracledb.IntegrityError(SimpleNamespace(
+        full_code="ORA-00001", message="unique constraint (DEMO_RESTORE_CHECK.UQ_ASSIGN_REQ_EMP) violated",
+    ))
+    response = client.post(f"{BASE}/{REQUEST_ID}/assign", headers=demo.manager, json=ASSIGN)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "이미 저장된 데이터와 충돌합니다."}
+    demo.repo.assign.assert_called_once()
+    demo.conn.rollback.assert_called_once()
+    demo.conn.commit.assert_not_called()
+
+
 def test_repository_join_binds_and_uses_original_approval_signature():
     cursor = MagicMock()
     repo = Repository(cursor)

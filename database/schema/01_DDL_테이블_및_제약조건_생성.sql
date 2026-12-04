@@ -195,6 +195,14 @@ CREATE TABLE 프로젝트투입 (
  CONSTRAINT CK_투입_기간 CHECK (투입종료일 IS NULL OR 투입종료일>=투입시작일),
  CONSTRAINT CK_투입_투입률 CHECK (투입률 IN (100,50,20))
 );
+
+-- 요청에 연결된 배정에만 요청번호와 직원번호의 고유성을 적용한다.
+CREATE UNIQUE INDEX UQ_ASSIGN_REQ_EMP
+ON 프로젝트투입 (
+    CASE WHEN 요청번호 IS NOT NULL THEN 요청번호 END,
+    CASE WHEN 요청번호 IS NOT NULL THEN 직원번호 END
+);
+
 CREATE TABLE 고객평가의뢰 (
  의뢰번호 NUMBER(12) CONSTRAINT PK_고객평가의뢰 PRIMARY KEY,
  프로젝트번호 VARCHAR2(8) NOT NULL,

@@ -9,7 +9,10 @@
 *.pem
 *.key
 *.p12
+*.pfx
 *.wallet
+*-credentials.json
+*-restore-check-local.json
 
 # Python
 .venv/
@@ -35,9 +38,19 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
+*.pid
 
 # Confidential source material and generated exports
 database/raw/
 docs/private/
 *.zip
-/performance/results/
+*.dmp
+/performance/results/*
+!/performance/results/medium.json
+!/performance/results/large_all.json
+!/performance/results/large_employee.json
+!/performance/results/large_integrity.json
+!/performance/results/index_rewrite.json
+!/performance/results/index_rewrite_integrity.json
+!/performance/results/assignment_uniqueness_oracle.json
+!/performance/results/*_plan.txt

@@ -8,11 +8,57 @@ from unittest.mock import MagicMock, Mock
 import pytest
 
 from performance import benchmark as cli, oracle
+from performance.index_rewrite import employee_variants
 from performance.queries import (
-    BASELINE_PATH, INDEX_NAME, MV_NAME, baseline_sql, compare_rows, equivalent, mv_sql, sql_file,
+    BASELINE_PATH, INDEX_NAME, LARGE_OWNER, MV_NAME, PERF_OWNER, REWRITE_OWNER,
+    baseline_sql, compare_rows, equivalent, experiment_scope, mv_sql, sql_file, tagged_sql,
 )
 
 BINDS = {"round_id": 1001, "employee_id": None}
+
+
+def test_employee_rewrite_only_changes_roster_filter_and_evaluation_input():
+    with experiment_scope(REWRITE_OWNER):
+        base = baseline_sql()
+        variants = employee_variants(base)
+    original_tail = base.split("), type_scores AS (", 1)[1]
+    assert variants["original"] == base
+    assert variants["or_only"] == base.replace(":employee_id IS NULL OR ", "")
+    optimized = variants["optimized"]
+    assert optimized.split("), type_scores AS (", 1)[1] == original_tail
+    assert f"FROM {REWRITE_OWNER}.프로젝트평가 p" in optimized
+    assert "p.회차번호 = :round_id" in optimized and "p.피평가자직원번호 = :employee_id" in optimized
+
+
+def test_large_session_retargets_sql_and_never_falls_back_to_medium_credentials(monkeypatch):
+    monkeypatch.setattr(oracle, "load_dotenv", Mock())
+    monkeypatch.setattr(oracle.oracledb, "enable_thin_mode", Mock())
+    connect = Mock()
+    monkeypatch.setattr(oracle.oracledb, "connect", connect)
+    for key, value in {"USER": PERF_OWNER, "PASSWORD": "medium-fixture", "DSN": "medium-fixture"}.items():
+        monkeypatch.setenv(f"PERF_ORACLE_{key}", value)
+        monkeypatch.delenv(f"PERF_LARGE_ORACLE_{key}", raising=False)
+    with pytest.raises(oracle.ExperimentError), oracle.connect_perf(LARGE_OWNER):
+        pytest.fail("A large session was opened with medium credentials")
+    connect.assert_not_called()
+
+    for key, value in {"USER": LARGE_OWNER, "PASSWORD": "large-fixture", "DSN": "large-fixture"}.items():
+        monkeypatch.setenv(f"PERF_LARGE_ORACLE_{key}", value)
+    conn = MagicMock()
+    connect.return_value = conn
+    cursor = conn.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (LARGE_OWNER, LARGE_OWNER, None)
+    with oracle.connect_perf(LARGE_OWNER):
+        statements = (
+            baseline_sql(), mv_sql(baseline_sql()), sql_file("index_candidate.sql"),
+            sql_file("create_evaluation_mv.sql"), oracle.owner_sql(oracle.REFRESH_SQL),
+        )
+        assert all(f"{LARGE_OWNER}." in sql and f"{PERF_OWNER}." not in sql for sql in statements)
+        snapshot_cursor = MagicMock()
+        oracle.cursor_snapshot(snapshot_cursor, statements[0])
+        assert snapshot_cursor.execute.call_args.args[1]["owner"] == LARGE_OWNER
+    connect.assert_called_once_with(user=LARGE_OWNER, password="large-fixture", dsn="large-fixture", tcp_connect_timeout=5)
+    assert f"{PERF_OWNER}." in baseline_sql()
 
 
 def test_projection_changes_only_the_evaluation_scores_cte():
@@ -22,6 +68,16 @@ def test_projection_changes_only_the_evaluation_scores_cte():
     assert alternate.split("), type_scores AS (")[1] == base.split("), type_scores AS (")[1]
     assert alternate.split("), evaluation_scores AS (")[0] == base.split("), evaluation_scores AS (")[0]
     assert "DBPROJECT_PERF.PERF_EVALUATION_AVG_MV" in alternate
+
+
+def test_tag_padding_preserves_sql_and_aligns_oracle_utf8_text_boundary():
+    prefix = "/* phase4-fixture */\n"
+    source = "a" * (999 - len(prefix)) + "점수"
+    with pytest.raises(UnicodeDecodeError):
+        (prefix + source).encode()[:1000].decode()
+    tagged = tagged_sql(source, "fixture")
+    tagged.encode()[:1000].decode()
+    assert tagged.split("\n", 1)[1] == source
 
 
 def test_exact_comparison_distinguishes_order_row_count_and_nulls():
@@ -417,7 +473,8 @@ def test_abc_workflow_validates_runtime_plans_and_publishes_sanitized_json(monke
 @pytest.mark.skipif(os.getenv("RUN_ORACLE_PERF_TESTS") != "1", reason="실험 DB 조회 검증은 명시적으로 활성화")
 def test_isolated_oracle_baseline_returns_four_rows_per_employee():
     round_id = int(os.getenv("PERF_TEST_ROUND_ID", "1"))
-    with oracle.connect_perf() as connection:
+    owner = os.getenv("PERF_TEST_SCHEMA", PERF_OWNER)
+    with oracle.connect_perf(owner) as connection:
         environment = oracle.prepare(connection, round_id, need_clean=False)
         with connection.cursor() as cursor:
             oracle.check_refresh_call(cursor)

@@ -12,7 +12,10 @@ from typing import NamedTuple
 import oracledb
 from dotenv import load_dotenv
 
-from .queries import INDEX_NAME, MV_NAME, PERF_OWNER, compare_rows, equivalent
+from .queries import (
+    INDEX_NAME, LARGE_OWNER, MV_NAME, PERF_OWNER, PERF_OWNERS,
+    compare_rows, equivalent, experiment_owner, experiment_scope, owner_sql,
+)
 
 IDENTITY_SQL = """
     SELECT SYS_CONTEXT('USERENV','SESSION_USER'),
@@ -51,24 +54,28 @@ def oracle_operation(stage: str, operation: str):
 
 
 @contextmanager
-def connect_perf():
-    load_dotenv(Path(__file__).with_name(".env"), interpolate=False, encoding="utf-8-sig")
-    user = os.getenv("PERF_ORACLE_USER")
-    secret = os.getenv("PERF_ORACLE_PASSWORD")
-    dsn = os.getenv("PERF_ORACLE_DSN")
-    if (user or "").strip() != PERF_OWNER or not secret or not dsn:
-        raise ExperimentError("PERF_ORACLE_USER=DBPROJECT_PERF 및 별도 비밀번호·DSN이 필요합니다.")
+def connect_perf(owner: str = PERF_OWNER):
+    if owner not in PERF_OWNERS:
+        raise ExperimentError("지원하는 실험 스키마를 지정하세요.")
+    env_file, prefix = (".env.large", "PERF_LARGE_ORACLE") if owner == LARGE_OWNER else (".env", "PERF_ORACLE")
+    load_dotenv(Path(__file__).with_name(env_file), interpolate=False, encoding="utf-8-sig")
+    user = os.getenv(f"{prefix}_USER")
+    secret = os.getenv(f"{prefix}_PASSWORD")
+    dsn = os.getenv(f"{prefix}_DSN")
+    if (user or "").strip() != owner or not secret or not dsn:
+        raise ExperimentError(f"{prefix}_USER={owner} 및 별도 비밀번호·DSN이 필요합니다.")
     oracledb.enable_thin_mode()
-    with oracledb.connect(user=PERF_OWNER, password=secret, dsn=dsn, tcp_connect_timeout=5) as connection:
+    with oracledb.connect(user=owner, password=secret, dsn=dsn, tcp_connect_timeout=5) as connection:
         with connection.cursor() as cursor:
             cursor.execute(IDENTITY_SQL)
-            if cursor.fetchone() != (PERF_OWNER, PERF_OWNER, None):
-                raise ExperimentError("실제 비프록시 DBPROJECT_PERF 세션만 허용됩니다.")
-        yield connection
+            if cursor.fetchone() != (owner, owner, None):
+                raise ExperimentError(f"실제 비프록시 {owner} 세션만 허용됩니다.")
+        with experiment_scope(owner):
+            yield connection
 
 
 def fetch(cursor, statement: str, **binds) -> list[tuple]:
-    return cursor.execute(statement, binds).fetchall()
+    return cursor.execute(owner_sql(statement), binds).fetchall()
 
 
 def prepare(connection, round_id: int, *, need_clean: bool) -> dict:
@@ -90,7 +97,7 @@ def prepare(connection, round_id: int, *, need_clean: bool) -> dict:
               AND (status <> 'ENABLED' OR validated <> 'VALIDATED')
         """)):
             raise ExperimentError("비활성 또는 미검증 제약조건을 확인하세요.")
-        cursor.callproc("DBPROJECT_PERF.DBP_BR.CHECK_ALL")
+        cursor.callproc(owner_sql("DBPROJECT_PERF.DBP_BR.CHECK_ALL"))
         if need_clean and fetch(cursor, """
             SELECT object_name FROM USER_OBJECTS WHERE object_name IN (:ix_name, :mv_name)
         """, ix_name=INDEX_NAME, mv_name=MV_NAME):
@@ -174,7 +181,7 @@ def cursor_snapshot(cursor, statement: str) -> tuple[dict[CursorKey, CursorSampl
                sql_fulltext,plan_hash_value,executions,end_of_fetch_count
         FROM SYS.V_$SQL
         WHERE sql_text LIKE :prefix AND parsing_schema_name=:owner
-    """, prefix=statement.partition("\n")[0] + "%", owner=PERF_OWNER):
+    """, prefix=statement.partition("\n")[0] + "%", owner=experiment_owner()):
         if isinstance(sql_text, oracledb.LOB):
             sql_text = sql_text.read()
         if sql_text.strip() != statement.strip():
@@ -387,7 +394,7 @@ def result_rows(cursor, sql: str, binds: dict) -> list[tuple]:
 
 def timed(cursor, sql: str) -> float:
     started = perf_counter()
-    cursor.execute(sql)
+    cursor.execute(owner_sql(sql))
     return (perf_counter() - started) * 1000
 
 
@@ -398,7 +405,7 @@ REFRESH_SQL = f"BEGIN {REFRESH_CALL} END;"
 
 def check_refresh_call(cursor) -> None:
     with oracle_operation("MV", "갱신 호출 사전 컴파일"):
-        cursor.execute(f"BEGIN IF FALSE THEN {REFRESH_CALL} END IF; END;")
+        cursor.execute(owner_sql(f"BEGIN IF FALSE THEN {REFRESH_CALL} END IF; END;"))
 
 
 def refresh_probe(connection, base: str, materialized: str, binds: dict, reference: list[tuple], record: dict) -> None:
@@ -424,12 +431,12 @@ def refresh_probe(connection, base: str, materialized: str, binds: dict, referen
         """
         record["probe_recovery"] = {**target, "original": original, "probe": changed}
         with oracle_operation("MV", "검증용 평점 변경"):
-            cursor.execute(update, **target, old_rating=original, new_rating=changed)
+            cursor.execute(owner_sql(update), **target, old_rating=original, new_rating=changed)
         if cursor.rowcount != 1:
             connection.rollback()
             raise ExperimentError("갱신 검증 항목이 변경되었습니다.")
         def restore() -> None:
-            cursor.execute(update, **target, old_rating=changed, new_rating=original)
+            cursor.execute(owner_sql(update), **target, old_rating=changed, new_rating=original)
             if cursor.rowcount != 1:
                 connection.rollback()
                 raise ExperimentError("실험 항목 복구를 확인하세요. 비공개 보고서의 probe_recovery를 참고하세요.")

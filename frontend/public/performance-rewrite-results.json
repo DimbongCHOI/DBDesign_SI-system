@@ -1,0 +1,181 @@
+{
+  "schema_version": 1,
+  "verified": true,
+  "schema": "DBPROJECT_PERF_REWRITE",
+  "oracle_version": "23.26.4.0.0",
+  "round": {
+    "id": 1001,
+    "year": 2027,
+    "half": "상반기",
+    "confirmed": false
+  },
+  "shape": {
+    "employees": 500,
+    "rounds": 30,
+    "evaluations": 100864,
+    "items": 201728,
+    "round_evaluations": 3584,
+    "round_items": 7168
+  },
+  "employee_id": "E2027001",
+  "index_name": "PERF_EVAL_ROUND_EMP_IX",
+  "stages": [
+    {
+      "name": "A",
+      "first_ms": 47.85850003827363,
+      "median_ms": 26.116549968719482,
+      "buffers": 765.0,
+      "reads": 0.0,
+      "rows": 4,
+      "repeats": 10,
+      "index_installed": false,
+      "index_used": false,
+      "evaluation_access": "TABLE ACCESS FULL",
+      "temp_table_transformation": true,
+      "sql_id": "azx3a2sfks6gj",
+      "plan_hash": 1928476468,
+      "plan_file": "index_rewrite_original_baseline_plan.txt"
+    },
+    {
+      "name": "B",
+      "first_ms": 73.23199999518692,
+      "median_ms": 28.348400082904845,
+      "buffers": 765.0,
+      "reads": 0.0,
+      "rows": 4,
+      "repeats": 10,
+      "index_installed": true,
+      "index_used": false,
+      "evaluation_access": "TABLE ACCESS FULL",
+      "temp_table_transformation": true,
+      "sql_id": "azx3a2sfks6gj",
+      "plan_hash": 1928476468,
+      "plan_file": "index_rewrite_original_index_plan.txt"
+    },
+    {
+      "name": "C",
+      "first_ms": 13.683600001968443,
+      "median_ms": 3.716000006534159,
+      "buffers": 759.0,
+      "reads": 0.0,
+      "rows": 4,
+      "repeats": 10,
+      "index_installed": false,
+      "index_used": false,
+      "evaluation_access": "TABLE ACCESS FULL",
+      "temp_table_transformation": false,
+      "sql_id": "5s2vb61v0s25k",
+      "plan_hash": 1549833365,
+      "plan_file": "index_rewrite_optimized_baseline_plan.txt"
+    },
+    {
+      "name": "D",
+      "first_ms": 10.090399999171495,
+      "median_ms": 1.1145500466227531,
+      "buffers": 43.0,
+      "reads": 0.0,
+      "rows": 4,
+      "repeats": 10,
+      "index_installed": true,
+      "index_used": true,
+      "evaluation_access": "TABLE ACCESS BY INDEX ROWID BATCHED",
+      "temp_table_transformation": false,
+      "sql_id": "5s2vb61v0s25k",
+      "plan_hash": 1561639383,
+      "plan_file": "index_rewrite_optimized_index_plan.txt"
+    },
+    {
+      "name": "E",
+      "first_ms": 41.578699951060116,
+      "median_ms": 26.609749998897314,
+      "buffers": 765.0,
+      "reads": 0.0,
+      "rows": 4,
+      "repeats": 10,
+      "index_installed": false,
+      "index_used": false,
+      "evaluation_access": "TABLE ACCESS FULL",
+      "temp_table_transformation": true,
+      "sql_id": "9by3qrtnbgnvj",
+      "plan_hash": 1023154800,
+      "plan_file": "index_rewrite_or_only_baseline_plan.txt"
+    },
+    {
+      "name": "F",
+      "first_ms": 18.26359995175153,
+      "median_ms": 1.4105000300332904,
+      "buffers": 49.0,
+      "reads": 0.0,
+      "rows": 4,
+      "repeats": 10,
+      "index_installed": true,
+      "index_used": true,
+      "evaluation_access": "TABLE ACCESS BY INDEX ROWID BATCHED",
+      "temp_table_transformation": true,
+      "sql_id": "9by3qrtnbgnvj",
+      "plan_hash": 401527610,
+      "plan_file": "index_rewrite_or_only_index_plan.txt"
+    }
+  ],
+  "integrity": {
+    "comparisons": {
+      "A": {
+        "reference_rows": 4,
+        "candidate_rows": 4,
+        "only_baseline": 0,
+        "only_candidate": 0,
+        "same_multiset": true,
+        "same_order": true,
+        "unique_keys": true
+      },
+      "E": {
+        "reference_rows": 4,
+        "candidate_rows": 4,
+        "only_baseline": 0,
+        "only_candidate": 0,
+        "same_multiset": true,
+        "same_order": true,
+        "unique_keys": true
+      },
+      "C": {
+        "reference_rows": 4,
+        "candidate_rows": 4,
+        "only_baseline": 0,
+        "only_candidate": 0,
+        "same_multiset": true,
+        "same_order": true,
+        "unique_keys": true
+      },
+      "B": {
+        "reference_rows": 4,
+        "candidate_rows": 4,
+        "only_baseline": 0,
+        "only_candidate": 0,
+        "same_multiset": true,
+        "same_order": true,
+        "unique_keys": true
+      },
+      "F": {
+        "reference_rows": 4,
+        "candidate_rows": 4,
+        "only_baseline": 0,
+        "only_candidate": 0,
+        "same_multiset": true,
+        "same_order": true,
+        "unique_keys": true
+      },
+      "D": {
+        "reference_rows": 4,
+        "candidate_rows": 4,
+        "only_baseline": 0,
+        "only_candidate": 0,
+        "same_multiset": true,
+        "same_order": true,
+        "unique_keys": true
+      }
+    },
+    "employee_count": 500,
+    "employee_rows": 2000,
+    "scoring_cases_verified": true
+  }
+}

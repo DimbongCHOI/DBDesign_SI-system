@@ -1,0 +1,120 @@
+SQL_ID  9by3qrtnbgnvj, child number 0
+-------------------------------------
+/* phase4-6cdfc2829f6b4d56a48dbf6f53d6f15c-rewrite-or_only */ -- Phase 
+4 baseline. Bind :round_id (NUMBER) and :employee_id (VARCHAR2 or 
+NULL). -- Output is four ordered breakdown rows per employee; every 
+score is an Oracle NUMBER. WITH selected_round AS (     SELECT 회차번호 AS 
+round_id FROM DBPROJECT_PERF_REWRITE.평가회차 WHERE 회차번호 = :round_id ), 
+roster AS (     SELECT 직원번호 AS employee_id, 직원명 AS employee_name     
+FROM DBPROJECT_PERF_REWRITE.직원     WHERE 직원번호 = :employee_id ), 
+evaluation_types AS (     SELECT 'PM' AS evaluation_type, 1 AS 
+type_order FROM DUAL     UNION ALL SELECT '고객', 2 FROM DUAL     UNION 
+ALL SELECT '동료', 3 FROM DUAL     UNION ALL SELECT '자기', 4 FROM DUAL ), 
+evaluation_scores AS (     -- The result PK allows at most one row per 
+item in a given evaluation.     SELECT p.평가번호, p.회차번호 AS round_id, 
+p.피평가자직원번호 AS employee_id,            p.평가유형 AS evaluation_type, 
+AVG(i.평점)
+ 
+Plan hash value: 401527610
+ 
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Id  | Operation                                         | Name                      | Starts | E-Rows | A-Rows |   A-Time   | Buffers |  OMem |  1Mem | Used-Mem |
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT                                  |                           |      1 |        |      4 |00:00:00.01 |      49 |       |       |          |
+|   1 |  TEMP TABLE TRANSFORMATION                        |                           |      1 |        |      4 |00:00:00.01 |      49 |       |       |          |
+|   2 |   LOAD AS SELECT (CURSOR DURATION MEMORY)         | SYS_TEMP_0FD9D67E1_5B83F5 |      1 |        |      0 |00:00:00.01 |       2 |  1024 |  1024 |          |
+|*  3 |    INDEX UNIQUE SCAN                              | PK_평가회차               |      1 |      1 |      1 |00:00:00.01 |       1 |       |       |          |
+|   4 |   LOAD AS SELECT (CURSOR DURATION MEMORY)         | SYS_TEMP_0FD9D67E2_5B83F5 |      1 |        |      0 |00:00:00.01 |       3 |  1024 |  1024 |          |
+|   5 |    TABLE ACCESS BY INDEX ROWID                    | 직원                      |      1 |      1 |      1 |00:00:00.01 |       3 |       |       |          |
+|*  6 |     INDEX UNIQUE SCAN                             | PK_직원                   |      1 |      1 |      1 |00:00:00.01 |       2 |       |       |          |
+|   7 |   SORT ORDER BY                                   |                           |      1 |      4 |      4 |00:00:00.01 |      43 |  2048 |  2048 | 2048  (0)|
+|   8 |    VIEW                                           |                           |      1 |      4 |      4 |00:00:00.01 |      43 |       |       |          |
+|   9 |     WINDOW BUFFER                                 |                           |      1 |      4 |      4 |00:00:00.01 |      43 |  2048 |  2048 | 2048  (0)|
+|  10 |      VIEW                                         |                           |      1 |      4 |      4 |00:00:00.01 |      43 |       |       |          |
+|  11 |       WINDOW SORT                                 |                           |      1 |      4 |      4 |00:00:00.01 |      43 |  2048 |  2048 | 2048  (0)|
+|* 12 |        HASH JOIN OUTER                            |                           |      1 |      4 |      4 |00:00:00.01 |      43 |   886K|   886K|  788K (0)|
+|* 13 |         HASH JOIN OUTER                           |                           |      1 |      4 |      4 |00:00:00.01 |      37 |  1025K|  1025K|  660K (0)|
+|  14 |          MERGE JOIN CARTESIAN                     |                           |      1 |      4 |      4 |00:00:00.01 |       0 |       |       |          |
+|  15 |           MERGE JOIN CARTESIAN                    |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  16 |            VIEW                                   |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  17 |             TABLE ACCESS FULL                     | SYS_TEMP_0FD9D67E1_5B83F5 |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  18 |            BUFFER SORT                            |                           |      1 |      1 |      1 |00:00:00.01 |       0 | 73728 | 73728 |          |
+|  19 |             VIEW                                  |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  20 |              TABLE ACCESS FULL                    | SYS_TEMP_0FD9D67E2_5B83F5 |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  21 |           BUFFER SORT                             |                           |      1 |      4 |      4 |00:00:00.01 |       0 | 73728 | 73728 |          |
+|  22 |            VIEW                                   |                           |      1 |      4 |      4 |00:00:00.01 |       0 |       |       |          |
+|  23 |             UNION-ALL                             |                           |      1 |      4 |      4 |00:00:00.01 |       0 |       |       |          |
+|  24 |              FAST DUAL                            |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  25 |              FAST DUAL                            |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  26 |              FAST DUAL                            |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  27 |              FAST DUAL                            |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  28 |          VIEW                                     |                           |      1 |      2 |      3 |00:00:00.01 |      37 |       |       |          |
+|  29 |           HASH GROUP BY                           |                           |      1 |      2 |      3 |00:00:00.01 |      37 |   960K|   960K|          |
+|  30 |            VIEW                                   |                           |      1 |     14 |     12 |00:00:00.01 |      37 |       |       |          |
+|  31 |             HASH GROUP BY                         |                           |      1 |     14 |     12 |00:00:00.01 |      37 |   934K|   934K|          |
+|  32 |              NESTED LOOPS OUTER                   |                           |      1 |     14 |     24 |00:00:00.01 |      37 |       |       |          |
+|  33 |               NESTED LOOPS                        |                           |      1 |      7 |     12 |00:00:00.01 |       7 |       |       |          |
+|  34 |                MERGE JOIN CARTESIAN               |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  35 |                 VIEW                              |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  36 |                  TABLE ACCESS FULL                | SYS_TEMP_0FD9D67E1_5B83F5 |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  37 |                 BUFFER SORT                       |                           |      1 |      1 |      1 |00:00:00.01 |       0 | 73728 | 73728 |          |
+|  38 |                  VIEW                             |                           |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  39 |                   TABLE ACCESS FULL               | SYS_TEMP_0FD9D67E2_5B83F5 |      1 |      1 |      1 |00:00:00.01 |       0 |       |       |          |
+|  40 |                TABLE ACCESS BY INDEX ROWID BATCHED| 프로젝트평가              |      1 |      7 |     12 |00:00:00.01 |       7 |       |       |          |
+|* 41 |                 INDEX RANGE SCAN                  | PERF_EVAL_ROUND_EMP_IX    |      1 |      7 |     12 |00:00:00.01 |       3 |       |       |          |
+|  42 |               TABLE ACCESS BY INDEX ROWID BATCHED | 평가항목결과              |     12 |      2 |     24 |00:00:00.01 |      30 |       |       |          |
+|* 43 |                INDEX RANGE SCAN                   | PK_평가항목결과           |     12 |      2 |     24 |00:00:00.01 |      26 |       |       |          |
+|  44 |         TABLE ACCESS FULL                         | 평가유형가중치            |      1 |    120 |    120 |00:00:00.01 |       6 |       |       |          |
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ 
+Query Block Name / Object Alias (identified by operation id):
+-------------------------------------------------------------
+ 
+   1 - SEL$13CC94BE
+   2 - SEL$8       
+   3 - SEL$8        / "평가회차"@"SEL$8"
+   4 - SEL$9       
+   5 - SEL$9        / "직원"@"SEL$9"
+   6 - SEL$9        / "직원"@"SEL$9"
+   8 - SEL$4E33BF0A / "TOTALS"@"SEL$20"
+   9 - SEL$4E33BF0A
+  10 - SEL$D7C9FCFD / "WITH_EXTERNAL"@"SEL$18"
+  11 - SEL$D7C9FCFD
+  16 - SEL$9BBE29FD / "R"@"SEL$1"
+  17 - SEL$9BBE29FD / "T1"@"SEL$9BBE29FD"
+  19 - SEL$D422CD16 / "E"@"SEL$1"
+  20 - SEL$D422CD16 / "T1"@"SEL$D422CD16"
+  22 - SET$1        / "T"@"SEL$2"
+  23 - SET$1       
+  24 - SEL$10       / "DUAL"@"SEL$10"
+  25 - SEL$11       / "DUAL"@"SEL$11"
+  26 - SEL$12       / "DUAL"@"SEL$12"
+  27 - SEL$13       / "DUAL"@"SEL$13"
+  28 - SEL$15       / "S"@"SEL$3"
+  29 - SEL$15      
+  30 - SEL$4E4EB889 / "EVALUATION_SCORES"@"SEL$15"
+  31 - SEL$4E4EB889
+  35 - SEL$9BBE29FE / "R"@"SEL$5"
+  36 - SEL$9BBE29FE / "T1"@"SEL$9BBE29FE"
+  38 - SEL$D422CD17 / "E"@"SEL$6"
+  39 - SEL$D422CD17 / "T1"@"SEL$D422CD17"
+  40 - SEL$4E4EB889 / "P"@"SEL$5"
+  41 - SEL$4E4EB889 / "P"@"SEL$5"
+  42 - SEL$4E4EB889 / "I"@"SEL$7"
+  43 - SEL$4E4EB889 / "I"@"SEL$7"
+  44 - SEL$D7C9FCFD / "W"@"SEL$4"
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   3 - access("회차번호"=:ROUND_ID)
+   6 - access("직원번호"=:EMPLOYEE_ID)
+  12 - access("W"."회차번호"="R"."ROUND_ID" AND "W"."평가유형"="T"."EVALUATION_TYPE")
+  13 - access("S"."ROUND_ID"="R"."ROUND_ID" AND "S"."EMPLOYEE_ID"="E"."EMPLOYEE_ID" AND "S"."EVALUATION_TYPE"="T"."EVALUATION_TYPE")
+  41 - access("P"."회차번호"="R"."ROUND_ID" AND "E"."EMPLOYEE_ID"="P"."피평가자직원번호")
+  43 - access("I"."평가번호"="P"."평가번호")
+ 
+Note
+-----
+   - this is an adaptive plan
+ 

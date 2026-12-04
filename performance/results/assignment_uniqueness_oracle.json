@@ -1,0 +1,107 @@
+{
+  "verified": true,
+  "schemas_before": {
+    "DBPROJECT": {
+      "linked_duplicate_groups": 0,
+      "unlinked_repeated_employee_groups": 10,
+      "objects": {
+        "constraints": 203,
+        "indexes": 36,
+        "uq_exists": 0
+      }
+    },
+    "DBPROJECT_DEMO": {
+      "linked_duplicate_groups": 0,
+      "unlinked_repeated_employee_groups": 10,
+      "objects": {
+        "constraints": 203,
+        "indexes": 36,
+        "uq_exists": 0
+      }
+    },
+    "DEMO_RESTORE_CHECK": {
+      "linked_duplicate_groups": 0,
+      "unlinked_repeated_employee_groups": 10,
+      "objects": {
+        "constraints": 203,
+        "indexes": 36,
+        "uq_exists": 0
+      }
+    }
+  },
+  "activated_only_on": "DEMO_RESTORE_CHECK",
+  "after_ddl": {
+    "constraints": 203,
+    "indexes": 37,
+    "uq_exists": 1
+  },
+  "before_test": [
+    "PASS | 동일 PM, 요청번호 NULL, 서로 다른 기간의 정상 배정 2건",
+    "BEFORE | 동일인 2행 직접 SQL 허용, 이 두 행으로 충원완료",
+    "PASS | 서로 다른 요청에 동일 개발자 배정",
+    "PASS | 동일 요청에 서로 다른 2명 배정, 자동 충원완료, 승인 정보 보존",
+    "PASS | 업무규칙 전체 검사",
+    "PASS | SAVEPOINT로 테스트 데이터 원복"
+  ],
+  "after_test": [
+    "PASS | 동일 PM, 요청번호 NULL, 서로 다른 기간의 정상 배정 2건",
+    "PASS | 직접 SQL에서 같은 요청·직원 차단 | ORA-00001: 고유한 제약 조건(DEMO_RESTORE_CHECK.UQ_ASSIGN_REQ_EMP)이 테이블 DEMO_RESTORE_CHECK.프로젝트투입 열(SYS_NC00009$, SYS_NC00010$)에서 위반되었습니다.\nORA-03301: (ORA-00001 세부정보) 열 값(SYS_NC00009$:9909101, SYS_NC00010$:'E2016012')이 있는 행이 존재합니다.",
+    "PASS | 서로 다른 요청에 동일 개발자 배정",
+    "PASS | 동일 요청에 서로 다른 2명 배정, 자동 충원완료, 승인 정보 보존",
+    "PASS | 업무규칙 전체 검사",
+    "PASS | SAVEPOINT로 테스트 데이터 원복"
+  ],
+  "actual_error": "PASS | 직접 SQL에서 같은 요청·직원 차단 | ORA-00001: 고유한 제약 조건(DEMO_RESTORE_CHECK.UQ_ASSIGN_REQ_EMP)이 테이블 DEMO_RESTORE_CHECK.프로젝트투입 열(SYS_NC00009$, SYS_NC00010$)에서 위반되었습니다.\nORA-03301: (ORA-00001 세부정보) 열 값(SYS_NC00009$:9909101, SYS_NC00010$:'E2016012')이 있는 행이 존재합니다.",
+  "b01_b30": {
+    "B01": 0,
+    "B02": 0,
+    "B03": 0,
+    "B04": 0,
+    "B05": 0,
+    "B06": 0,
+    "B07": 0,
+    "B08": 0,
+    "B09": 0,
+    "B10": 0,
+    "B11": 0,
+    "B12": 0,
+    "B13": 0,
+    "B14": 0,
+    "B15": 0,
+    "B16": 0,
+    "B17": 0,
+    "B18": 0,
+    "B19": 0,
+    "B20": 0,
+    "B21": 0,
+    "B22": 0,
+    "B23": 0,
+    "B24": 0,
+    "B25": 0,
+    "B26": 0,
+    "B27": 0,
+    "B28": 0,
+    "B29": 0,
+    "B30": 0
+  },
+  "unchanged_tables": 27,
+  "enabled_triggers": 22,
+  "index": [
+    [
+      "UQ_ASSIGN_REQ_EMP",
+      "UNIQUE",
+      "VALID",
+      "FUNCTION-BASED NORMAL"
+    ]
+  ],
+  "expressions": [
+    [
+      1,
+      "CASE  WHEN \"요청번호\" IS NOT NULL THEN \"요청번호\" END "
+    ],
+    [
+      2,
+      "CASE  WHEN \"요청번호\" IS NOT NULL THEN \"직원번호\" END "
+    ]
+  ]
+}

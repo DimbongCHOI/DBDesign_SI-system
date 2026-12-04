@@ -17,8 +17,8 @@ from .oracle import (
     index_inventory, measure, oracle_operation, prepare, refresh_probe, timed,
 )
 from .queries import (
-    BASELINE_PATH, INDEX_NAME, MV_NAME, PERF_OWNER, baseline_sql, compare_rows, equivalent, mv_sql,
-    sql_file,
+    BASELINE_PATH, INDEX_NAME, LARGE_OWNER, MV_NAME, PERF_OWNER, PERF_OWNERS, baseline_sql,
+    compare_rows, equivalent, experiment_owner, mv_sql, owner_sql, sql_file, tagged_sql,
 )
 
 PUBLIC_FILE = Path(__file__).resolve().parents[1] / "frontend/public/performance-results.json"
@@ -33,11 +33,11 @@ def write_json(path: Path, value: dict) -> None:
     temporary.replace(path)
 
 
-def access_steps(stage: dict, table: str, indexes: list[dict]) -> list[dict]:
+def access_steps(stage: dict, table: str, indexes: list[dict], owner: str = PERF_OWNER) -> list[dict]:
     table_indexes = {index["name"] for index in indexes if index["table"] == table}
     return [
         step for step in stage["last_operations"]
-        if step["owner"] == PERF_OWNER and (step["starts"] or 0) > 0
+        if step["owner"] == owner and (step["starts"] or 0) > 0
         and ((step["object"] == table and step["operation"] in {"TABLE ACCESS", "MAT_VIEW ACCESS"})
              or (step["object"] in table_indexes and step["operation"] == "INDEX"))
     ]
@@ -70,9 +70,12 @@ def require_plan(stage: dict, name: str) -> None:
 
 
 def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) -> None:
+    owner = experiment_owner()
+    if report.get("schema", PERF_OWNER) != owner:
+        raise ExperimentError("보고서의 스키마와 승인된 실험 세션이 다릅니다.")
     source = baseline_sql()
     tag = uuid4().hex
-    measured_source = f"/* phase4-{tag} */\n{source}"
+    measured_source = tagged_sql(source, tag)
     with oracle_operation("준비", "스키마 무결성 및 기존 실험 객체 확인"):
         environment = prepare(connection, binds["round_id"], need_clean=True)
     environment.update(
@@ -96,7 +99,7 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
             baseline, reference = measure(connection, measured_source, binds, repeats)
         stages["baseline"] = baseline
         require_plan(baseline, "기준선")
-        baseline_access = access_steps(baseline, "프로젝트평가", original_indexes)
+        baseline_access = access_steps(baseline, "프로젝트평가", original_indexes, owner)
         if not baseline_access:
             raise ExperimentError("기준선 실제 계획에서 실행된 프로젝트평가 테이블 또는 소속 인덱스 접근을 찾을 수 없습니다.")
         if not baseline["stable"] or not equivalent(compare_rows(reference, reference)):
@@ -121,7 +124,7 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
         comparisons["index"] = compare_rows(reference, index_rows)
         require_plan(indexed, "인덱스 단계")
         candidate_steps = [
-            step for step in indexed["last_operations"] if step["owner"] == PERF_OWNER
+            step for step in indexed["last_operations"] if step["owner"] == owner
             and step["operation"] == "INDEX" and step["object"] == INDEX_NAME
         ]
         candidate["used"] = (
@@ -144,11 +147,11 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
             """, mv_name=MV_NAME)[0][0]
             report["indexes_after"] = index_inventory(cursor)
         with oracle_operation("MV", "MV 적용 SQL 측정"):
-            mv_run, mv_rows = measure(connection, f"/* phase4-{tag}-mv */\n{materialized}", binds, repeats)
+            mv_run, mv_rows = measure(connection, tagged_sql(materialized, f"{tag}-mv"), binds, repeats)
         stages["mv"] = mv_run
         comparisons["mv"] = compare_rows(reference, mv_rows)
         require_plan(mv_run, "MV 단계")
-        report["mv_used"] = bool(access_steps(mv_run, MV_NAME, report["indexes_after"]))
+        report["mv_used"] = bool(access_steps(mv_run, MV_NAME, report["indexes_after"], owner))
         if not all(equivalent(check) for check in comparisons.values()):
             raise ExperimentError("기준선·인덱스·MV 출력이 일치하지 않습니다.")
         if not all(stage["stable"] for stage in stages.values()):
@@ -171,7 +174,8 @@ def benchmark(connection, binds: dict, repeats: int, apply: bool, report: dict) 
 def public_payload(reports: list[dict]) -> dict:
     runs = []
     for report in reports:
-        if report.get("schema_version") != 1 or report.get("schema") != PERF_OWNER or report.get("verified") is not True:
+        owner = report.get("schema")
+        if report.get("schema_version") != 1 or owner not in PERF_OWNERS or report.get("verified") is not True:
             raise ExperimentError("게시에는 검증을 완료한 성능 스키마 보고서만 사용할 수 있습니다.")
         stages = report["stages"]
         maintenance = report["maintenance"]
@@ -180,8 +184,8 @@ def public_payload(reports: list[dict]) -> dict:
         if any(len(stages[name]["repeats"]) < 10 or not stages[name]["stable"]
                or not has_runtime_plan(stages[name]) for name in STAGES):
             raise ExperimentError("반복 실행 결과와 횟수 조건을 확인하세요.")
-        if (not access_steps(stages["baseline"], "프로젝트평가", report["indexes_before"])
-                or not access_steps(stages["mv"], MV_NAME, report["indexes_after"])):
+        if (not access_steps(stages["baseline"], "프로젝트평가", report["indexes_before"], owner)
+                or not access_steps(stages["mv"], MV_NAME, report["indexes_after"], owner)):
             raise ExperimentError("기준선과 MV의 실제 객체 접근을 확인하세요.")
         if any(not equivalent(report["comparisons"][key]) for key in ("index", "mv")) or not all(
             maintenance.get(key) is True for key in REFRESH_CHECKS
@@ -214,9 +218,9 @@ def public_payload(reports: list[dict]) -> dict:
 def cleanup(connection) -> None:
     with oracle_operation("정리", "실험 인덱스·MV 제거"), connection.cursor() as cursor:
         if fetch(cursor, "SELECT 1 FROM USER_MVIEWS WHERE mview_name=:name", name=MV_NAME):
-            cursor.execute("DROP MATERIALIZED VIEW DBPROJECT_PERF.PERF_EVALUATION_AVG_MV")
+            cursor.execute(owner_sql("DROP MATERIALIZED VIEW DBPROJECT_PERF.PERF_EVALUATION_AVG_MV"))
         if fetch(cursor, "SELECT 1 FROM USER_INDEXES WHERE index_name=:name", name=INDEX_NAME):
-            cursor.execute("DROP INDEX DBPROJECT_PERF.PERF_EVAL_ROUND_EMP_IX")
+            cursor.execute(owner_sql("DROP INDEX DBPROJECT_PERF.PERF_EVAL_ROUND_EMP_IX"))
 
 
 def parser() -> argparse.ArgumentParser:
@@ -230,8 +234,10 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--employee-id")
     run.add_argument("--repeats", type=int, default=10)
     run.add_argument("--output", type=Path, default=Path("performance/results/run.json"))
+    run.add_argument("--schema", choices=PERF_OWNERS, default=PERF_OWNER)
     reset = commands.add_parser("cleanup", help="성능 스키마의 두 실험 객체 제거")
     reset.add_argument("--apply", required=True, action="store_true")
+    reset.add_argument("--schema", choices=PERF_OWNERS, default=PERF_OWNER)
     publish = commands.add_parser("publish", help="검증 완료 보고서의 웹용 요약 게시")
     publish.add_argument("reports", nargs="+", type=Path)
     return cli
@@ -252,16 +258,18 @@ def main(argv: list[str] | None = None) -> int:
             write_json(PUBLIC_FILE, public_payload(reports))
             print("검증된 요약을 frontend/public/performance-results.json에 게시했습니다.")
         elif args.command == "cleanup":
-            with connect_perf() as connection:
+            with connect_perf(args.schema) as connection:
                 cleanup(connection)
             print("실험 전용 인덱스와 MV 초기화를 완료했습니다.")
         else:
+            if args.schema == LARGE_OWNER and args.output.exists():
+                raise ExperimentError("대규모 실험은 기존 파일과 다른 결과 경로를 지정해야 합니다.")
             report = {
-                "schema_version": 1, "schema": PERF_OWNER, "created_at": datetime.now(timezone.utc).isoformat(),
+                "schema_version": 1, "schema": args.schema, "created_at": datetime.now(timezone.utc).isoformat(),
                 "verified": False, "binds": {"round_id": args.round_id, "employee_id": args.employee_id},
                 "stages": {}, "comparisons": {}, "maintenance": {},
             }
-            with connect_perf() as connection:
+            with connect_perf(args.schema) as connection:
                 benchmark(connection, report["binds"], args.repeats, args.apply, report)
             write_json(args.output, report)
             print("실험 보고서를 저장했습니다. 검증 완료" if report["verified"] else "기준선 단독 보고서를 저장했습니다.")

@@ -1,0 +1,188 @@
+{
+  "checkpoints": [
+    {
+      "stage": "before_all",
+      "shape": {
+        "employees": 500,
+        "rounds": 30,
+        "evaluations": 100864,
+        "items": 201728,
+        "round_evaluations": 3584,
+        "round_items": 7168
+      },
+      "data_sha256": [
+        "4700bab94638660741b75da7767cec414998caf1bb199d3c9c886287a29a7465",
+        "2db2049ff02f11f00d3c0f7bf9895b563e71b960c504dccf4cf4f36ce0c66add",
+        "996df955747a245b2fe5392a912f5c2537e4c409cc515c4bf65816b68acf7be8",
+        "cdc3e32b7d6ee780472d4a5f04b961f6479c54f15bed3d6df538fde6447edca3",
+        "c95b20bc7cbd6030bff41ce36e44ea843d24feecd59b1a005ec4f42e1b7bbedb"
+      ],
+      "statistics_sha256": [
+        "e80c22092150b0e11e6643355d14d0815aab063a75521f51c464be400502a07a",
+        "dc5e694e397f08c4c58f556b5a7a940b0184501899616965fc2ea1aab9e3686e",
+        "6590a64b1f524e232836ffc8bb44cec2c67ac011ada43b32521fe05a85536c95"
+      ]
+    },
+    {
+      "stage": "before_employee",
+      "shape": {
+        "employees": 500,
+        "rounds": 30,
+        "evaluations": 100864,
+        "items": 201728,
+        "round_evaluations": 3584,
+        "round_items": 7168
+      },
+      "data_sha256": [
+        "4700bab94638660741b75da7767cec414998caf1bb199d3c9c886287a29a7465",
+        "2db2049ff02f11f00d3c0f7bf9895b563e71b960c504dccf4cf4f36ce0c66add",
+        "996df955747a245b2fe5392a912f5c2537e4c409cc515c4bf65816b68acf7be8",
+        "cdc3e32b7d6ee780472d4a5f04b961f6479c54f15bed3d6df538fde6447edca3",
+        "c95b20bc7cbd6030bff41ce36e44ea843d24feecd59b1a005ec4f42e1b7bbedb"
+      ],
+      "statistics_sha256": [
+        "e80c22092150b0e11e6643355d14d0815aab063a75521f51c464be400502a07a",
+        "dc5e694e397f08c4c58f556b5a7a940b0184501899616965fc2ea1aab9e3686e",
+        "6590a64b1f524e232836ffc8bb44cec2c67ac011ada43b32521fe05a85536c95"
+      ]
+    },
+    {
+      "stage": "after_employee",
+      "shape": {
+        "employees": 500,
+        "rounds": 30,
+        "evaluations": 100864,
+        "items": 201728,
+        "round_evaluations": 3584,
+        "round_items": 7168
+      },
+      "data_sha256": [
+        "4700bab94638660741b75da7767cec414998caf1bb199d3c9c886287a29a7465",
+        "2db2049ff02f11f00d3c0f7bf9895b563e71b960c504dccf4cf4f36ce0c66add",
+        "996df955747a245b2fe5392a912f5c2537e4c409cc515c4bf65816b68acf7be8",
+        "cdc3e32b7d6ee780472d4a5f04b961f6479c54f15bed3d6df538fde6447edca3",
+        "c95b20bc7cbd6030bff41ce36e44ea843d24feecd59b1a005ec4f42e1b7bbedb"
+      ],
+      "statistics_sha256": [
+        "e80c22092150b0e11e6643355d14d0815aab063a75521f51c464be400502a07a",
+        "dc5e694e397f08c4c58f556b5a7a940b0184501899616965fc2ea1aab9e3686e",
+        "6590a64b1f524e232836ffc8bb44cec2c67ac011ada43b32521fe05a85536c95"
+      ]
+    }
+  ],
+  "rules": {
+    "B01": 0,
+    "B02": 0,
+    "B03": 0,
+    "B04": 0,
+    "B05": 0,
+    "B06": 0,
+    "B07": 0,
+    "B08": 0,
+    "B09": 0,
+    "B10": 0,
+    "B11": 0,
+    "B12": 0,
+    "B13": 0,
+    "B14": 0,
+    "B15": 0,
+    "B16": 0,
+    "B17": 0,
+    "B18": 0,
+    "B19": 0,
+    "B20": 0,
+    "B21": 0,
+    "B22": 0,
+    "B23": 0,
+    "B24": 0,
+    "B25": 0,
+    "B26": 0,
+    "B27": 0,
+    "B28": 0,
+    "B29": 0,
+    "B30": 0
+  },
+  "population": {
+    "round_evaluated_staff": 400,
+    "min": 4,
+    "median": 8,
+    "max": 16,
+    "developers": 470,
+    "all_evaluated_staff": 470
+  },
+  "distribution": [
+    [
+      4,
+      10
+    ],
+    [
+      6,
+      92
+    ],
+    [
+      8,
+      210
+    ],
+    [
+      12,
+      24
+    ],
+    [
+      16,
+      64
+    ]
+  ],
+  "employee_id": "E2027001",
+  "employee_types": [
+    [
+      "고객",
+      4,
+      8,
+      5
+    ],
+    [
+      "동료",
+      4,
+      8,
+      5
+    ],
+    [
+      "자기",
+      4,
+      8,
+      5
+    ]
+  ],
+  "rules_after": {
+    "B01": 0,
+    "B02": 0,
+    "B03": 0,
+    "B04": 0,
+    "B05": 0,
+    "B06": 0,
+    "B07": 0,
+    "B08": 0,
+    "B09": 0,
+    "B10": 0,
+    "B11": 0,
+    "B12": 0,
+    "B13": 0,
+    "B14": 0,
+    "B15": 0,
+    "B16": 0,
+    "B17": 0,
+    "B18": 0,
+    "B19": 0,
+    "B20": 0,
+    "B21": 0,
+    "B22": 0,
+    "B23": 0,
+    "B24": 0,
+    "B25": 0,
+    "B26": 0,
+    "B27": 0,
+    "B28": 0,
+    "B29": 0,
+    "B30": 0
+  }
+}

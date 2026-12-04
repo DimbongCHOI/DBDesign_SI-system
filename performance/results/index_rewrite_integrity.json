@@ -1,0 +1,149 @@
+{
+  "verified": true,
+  "actual_roster": {
+    "employees": 500,
+    "rows": 2000,
+    "score_statuses": {
+      "scored": 400,
+      "no_evaluation": 100
+    },
+    "employee_evaluation_distribution": [
+      [
+        "고객",
+        4
+      ],
+      [
+        "동료",
+        4
+      ],
+      [
+        "자기",
+        4
+      ]
+    ]
+  },
+  "oracle_score_fixtures": {
+    "scored": {
+      "rows": 4,
+      "effective_weight": 70,
+      "identical": true
+    },
+    "self_only": {
+      "rows": 4,
+      "effective_weight": 0,
+      "identical": true
+    },
+    "no_items": {
+      "rows": 4,
+      "effective_weight": 0,
+      "identical": true
+    },
+    "no_evaluation": {
+      "rows": 4,
+      "effective_weight": 0,
+      "identical": true
+    },
+    "zero_weight": {
+      "rows": 4,
+      "effective_weight": 0,
+      "identical": true
+    }
+  },
+  "source_data_and_clone": {
+    "rounds": {
+      "rows": 30,
+      "sha256": "4700bab94638660741b75da7767cec414998caf1bb199d3c9c886287a29a7465"
+    },
+    "weights": {
+      "rows": 120,
+      "sha256": "2db2049ff02f11f00d3c0f7bf9895b563e71b960c504dccf4cf4f36ce0c66add"
+    },
+    "employees": {
+      "rows": 500,
+      "sha256": "996df955747a245b2fe5392a912f5c2537e4c409cc515c4bf65816b68acf7be8"
+    },
+    "evaluations": {
+      "rows": 100864,
+      "sha256": "cdc3e32b7d6ee780472d4a5f04b961f6479c54f15bed3d6df538fde6447edca3"
+    },
+    "items": {
+      "rows": 201728,
+      "sha256": "c95b20bc7cbd6030bff41ce36e44ea843d24feecd59b1a005ec4f42e1b7bbedb"
+    }
+  },
+  "source_input_and_stats_preserved": true,
+  "optimizer_stats_without_candidate": {
+    "tables": {
+      "rows": 27,
+      "sha256": "093738128b0b1c9158b6534b4f06780a8c4546bc3fdaa67197d38ef1a7a5dfbe"
+    },
+    "columns": {
+      "rows": 128,
+      "sha256": "5260131c50278dbb15f4320f83a4931b5ccc5d1964434ac6993245d6df9d4409"
+    },
+    "histograms": {
+      "rows": 5202,
+      "sha256": "31e037d5333bb49a89e734f6da416f00906cfade8c3d02e3d9fe7f4287163f2f"
+    },
+    "existing_indexes": {
+      "rows": 36,
+      "sha256": "4a605e0a78a0204500f087918e684d69d86e483cefb381d1f33a71b7e58e8e52"
+    }
+  },
+  "comparisons": {
+    "A": {
+      "reference_rows": 4,
+      "candidate_rows": 4,
+      "only_baseline": 0,
+      "only_candidate": 0,
+      "same_multiset": true,
+      "same_order": true,
+      "unique_keys": true
+    },
+    "E": {
+      "reference_rows": 4,
+      "candidate_rows": 4,
+      "only_baseline": 0,
+      "only_candidate": 0,
+      "same_multiset": true,
+      "same_order": true,
+      "unique_keys": true
+    },
+    "C": {
+      "reference_rows": 4,
+      "candidate_rows": 4,
+      "only_baseline": 0,
+      "only_candidate": 0,
+      "same_multiset": true,
+      "same_order": true,
+      "unique_keys": true
+    },
+    "B": {
+      "reference_rows": 4,
+      "candidate_rows": 4,
+      "only_baseline": 0,
+      "only_candidate": 0,
+      "same_multiset": true,
+      "same_order": true,
+      "unique_keys": true
+    },
+    "F": {
+      "reference_rows": 4,
+      "candidate_rows": 4,
+      "only_baseline": 0,
+      "only_candidate": 0,
+      "same_multiset": true,
+      "same_order": true,
+      "unique_keys": true
+    },
+    "D": {
+      "reference_rows": 4,
+      "candidate_rows": 4,
+      "only_baseline": 0,
+      "only_candidate": 0,
+      "same_multiset": true,
+      "same_order": true,
+      "unique_keys": true
+    }
+  }
+}

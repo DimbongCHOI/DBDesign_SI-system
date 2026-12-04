@@ -236,6 +236,29 @@ button:disabled {
   width: min(235px, 100%);
 }
 
+.performance-select.rewrite-selected {
+  width: min(300px, 100%);
+}
+
+.rewrite-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.rewrite-charts > .panel {
+  margin-bottom: 0;
+}
+
+.rewrite-chart .performance-bar {
+  grid-template-columns: 2ch minmax(20px, 1fr) 10ch;
+}
+
+.rewrite-chart strong {
+  text-align: right;
+}
+
 a {
   color: var(--navy);
   text-underline-offset: 2px;

@@ -15,13 +15,18 @@ export type Run = {
   mv_build_ms: number; mv_refresh_ms: number; mv_allocated_bytes: number | null;
 };
 type Report = { schema_version: 1; verified: true; runs: Run[] };
-type LoadState = { status: "loading" | "empty" | "error" } | { status: "ready"; report: Report };
+type LoadState<T> = { status: "loading" | "empty" | "error" } | { status: "ready"; report: T };
 
-function isObject(value: unknown): value is Record<string, unknown> {
+const countFormat = new Intl.NumberFormat("ko-KR");
+const timeFormat = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+export const count = (value: number | null) => value === null ? "측정 불가" : countFormat.format(value);
+export const milliseconds = (value: number) => timeFormat.format(value) + " ms";
+
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
-const isMetric = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
-const isOptionalMetric = (value: unknown) => value === null || isMetric(value);
+export const isMetric = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+export const isOptionalMetric = (value: unknown) => value === null || isMetric(value);
 
 function isRun(value: unknown): value is Run {
   if (!isObject(value) || !isObject(value.round) || !isObject(value.shape) || !Array.isArray(value.stages)) return false;
@@ -44,8 +49,22 @@ function verifiedReport(value: unknown): value is Report {
     && Array.isArray(value.runs) && value.runs.every(isRun);
 }
 
+function emptyReport(report: Report) {
+  return report.runs.length === 0;
+}
+
 export function usePerformanceReport() {
-  const [state, setState] = useState<LoadState>({ status: "loading" });
+  return useStaticPerformanceReport("performance-results.json", verifiedReport, emptyReport);
+}
+
+const neverEmpty = () => false;
+
+export function useStaticPerformanceReport<T>(
+  filename: string,
+  validate: (value: unknown) => value is T,
+  isEmpty: (report: T) => boolean = neverEmpty,
+) {
+  const [state, setState] = useState<LoadState<T>>({ status: "loading" });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -53,7 +72,7 @@ export function usePerformanceReport() {
 
     async function load() {
       try {
-        const response = await fetch(import.meta.env.BASE_URL + "performance-results.json", {
+        const response = await fetch(import.meta.env.BASE_URL + filename, {
           signal, cache: "no-cache",
         });
         if (response.status === 404 || (response.ok && response.headers.get("Content-Type")?.includes("text/html"))) {
@@ -62,9 +81,9 @@ export function usePerformanceReport() {
         }
         if (!response.ok) throw new Error("Report request failed");
         const data: unknown = await response.json();
-        if (!verifiedReport(data)) throw new Error("Report validation failed");
+        if (!validate(data)) throw new Error("Report validation failed");
         if (!signal.aborted) {
-          setState(data.runs.length === 0 ? { status: "empty" } : { status: "ready", report: data });
+          setState(isEmpty(data) ? { status: "empty" } : { status: "ready", report: data });
         }
       } catch {
         if (!signal.aborted) setState({ status: "error" });
@@ -73,7 +92,7 @@ export function usePerformanceReport() {
 
     void load();
     return () => controller.abort();
-  }, []);
+  }, [filename, validate, isEmpty]);
 
   return state;
 }
